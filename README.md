@@ -79,6 +79,25 @@ ln -s ~/.dsh/profiles/desktop/node_modules/@deepseek-ai/schemastery \
 宿主侧改动要重启 App；只改界面（`lib/client.js`）刷新窗口即可。
 测试在仓库里：`npm test` 会跑界面、生成、会话摘要和量化评测套件，Node 22 起可执行；开发测试依赖 fake-indexeddb。
 
+## 升级
+
+```bash
+cd ~/.dsh/profiles/desktop
+pnpm add dsh-saynext@latest
+```
+
+改完之后重启 DSH。不重启的话，宿主侧（生成建议、写载荷）仍是旧代码，界面会显示新版本号但行为没变。
+
+**0.1.6 及更早**缺少三件现在很重要的东西：
+
+- 建议绑到回合——新一轮开始时旧建议立即失效，不会出现「答完了还挂着上一轮那句」；
+- 输出预算 400 → 900——推理型模型经常把 400 全花在思考上，正文一行都出不来；
+- 复用 AI 独有标识符（`trace`、提交号）与「谈插件自己」的过滤。
+
+配置不用改：`cordis.patch.yml` 里的挂载块在升级后继续有效，`dsh.profile.bundles` 里的条目也不用重写。
+
+市场里装的用户，在插件市场点一次「更新」即可；装了之后建议重启一次 DSH，理由同上。
+
 ## 怎么工作的
 
 ```

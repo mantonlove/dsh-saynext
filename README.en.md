@@ -81,6 +81,25 @@ ln -s ~/.dsh/profiles/desktop/node_modules/@deepseek-ai/schemastery \
 Host-side changes need an app restart; UI-only changes (`lib/client.js`) need a window refresh.
 Tests live in the repo: `npm test` runs the UI, suggestion, session-context and evaluation suites on Node 22+ after installing the development dependencies.
 
+## Upgrading
+
+```bash
+cd ~/.dsh/profiles/desktop
+pnpm add dsh-saynext@latest
+```
+
+Then restart DSH. Without a restart the host side (generating suggestions, writing the payload) keeps running the old code — the panel would show the new version number while behaviour stays unchanged.
+
+**0.1.6 and earlier** are missing three things that matter now:
+
+- suggestions bound to the current turn — an old line disappears as soon as a new turn starts;
+- an output budget of 900 instead of 400 — reasoning models often spend all 400 on thinking and emit no line at all;
+- filtering for identifiers only the assistant introduced (`trace`, commit hashes) and for suggestions that talk about the plugin itself.
+
+No config change needed: the mount block in `cordis.patch.yml` keeps working, and the entry in `dsh.profile.bundles` stays as it is.
+
+If you installed through the plugin market, press "update" there once; then restart DSH for the same reason.
+
 ## How it works
 
 ```
