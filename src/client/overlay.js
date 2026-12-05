@@ -175,6 +175,13 @@
       return `Tab ${index + 1}/${count} · ↵`
     }
 
+    // 晚到 = 这一轮灰字一次都没画出来过，而建议到手时用户已经打上了字。
+    // 正常看到再按 Enter、或自己接着打，都算准时，不记晚到。
+    function lateArrival(enabled, fresh, text, running, shown, draft) {
+      return enabled === true && fresh === true && typeof text === 'string' && text !== '' &&
+        running !== true && shown !== true && typeof draft === 'string' && draft.trim() !== ''
+    }
+
     // 草稿非空时，灰字要接在光标后面，不能压在已经打出来的字上。
     function caretOffset(target) {
       try {
@@ -282,7 +289,6 @@
       const setPick = (next) => setPicked({key: pickKey, index: typeof next === 'function' ? next(pick) : next})
       const chosen = candidates[pick] ?? text
       const prefix = prefixMatch(candidates, draft)
-      const prefixActive = prefix !== null
       const latencyMs = Number.isFinite(mine?.latencyMs) ? mine.latencyMs : null
       // 填不进去就别画：画了却按 Enter 没反应，比不画更糟。
       const canFill = typeof inputActions?.setDraft === 'function'
@@ -291,11 +297,10 @@
       // 拿不到会话时间线就宁可不显示（fail closed）：显示一条无法验证是否过期的建议，
       // 比什么都不显示更糟——它会被 Enter 原样填进输入框。
       const fresh = useConversation === undefined ? false : matchesLatest(mine, state)
+      // 前缀补全与候选灰字共用同一套闸门：插件关掉、生成中、或回合已过期都不能出字。
+      const prefixActive = payload.enabled === true && canFill && fresh && !running && prefix !== null
       const show = payload.enabled === true && canFill && fresh && !prefixActive && ghostVisible(chosen, draft, running)
       const turn = state?.turn
-      // 晚到 = 建议确实新鲜，但用户已经开始打字（灰字因此显示不出来）。
-      const late = payload.enabled === true && fresh && text !== '' && !running &&
-        typeof draft === 'string' && draft.trim() !== ''
       React.useEffect(() => {
         if (text === '' || !fresh || turn === undefined) return
         const seen = `${sessionId}:${turn}`
@@ -303,13 +308,6 @@
         perfSeen.add(seen)
         if (latencyMs !== null) notePerf({latency: [...readPerf().latency, latencyMs].slice(-40)})
       }, [text, fresh, turn, sessionId, latencyMs])
-      React.useEffect(() => {
-        if (!late || turn === undefined) return
-        const seen = `${sessionId}:${turn}:late`
-        if (perfSeen.has(seen)) return
-        perfSeen.add(seen)
-        notePerf({late: readPerf().late + 1})
-      }, [late, turn, sessionId])
       const eligible = payload.enabled === true && state?.completed && canFill && typeof ReactDOM?.createPortal === 'function' &&
         !running && (typeof draft !== 'string' || draft.trim() === '')
       const ghostRef = React.useRef(null)
@@ -318,11 +316,19 @@
         observed.current = {sessionId, turn, seen: new Set()}
       }
       const observation = observed.current
-      function record(change, index) {
+      const late = lateArrival(payload.enabled, fresh, text, running, observation.seen.has('shown'), draft)
+      React.useEffect(() => {
+        if (!late || turn === undefined) return
+        const seen = `${sessionId}:${turn}:late`
+        if (perfSeen.has(seen)) return
+        perfSeen.add(seen)
+        notePerf({late: readPerf().late + 1})
+      }, [late, turn, sessionId])
+      function record(change, index, filledText) {
         const {seen} = observation
         if (!sessionId || !Number.isSafeInteger(turn) || seen.has(change)) return
         seen.add(change)
-        updateRound(sessionId, turn, change, text, timeline?.turns?.get(turn)?.start?.time, index).catch(() => {
+        updateRound(sessionId, turn, change, text, timeline?.turns?.get(turn)?.start?.time, index, filledText).catch(() => {
           seen.delete(change)
           if (!captureError) { captureError = true; notifyStats() }
         })
@@ -413,7 +419,7 @@
             // 打了半句时，Tab 把整句补齐；空输入框时，Tab 在候选之间循环。
             if (prefixActive && prefix !== null) {
               setDraft(prefix.full)
-              if (visible(ghostRef.current)) record('filled', prefix.index)
+              if (visible(ghostRef.current)) record('filled', prefix.index, prefix.full)
               event.preventDefault()
               event.stopPropagation()
               return
@@ -428,7 +434,7 @@
           if (event.key !== 'Enter' || !show) return
           const displayed = visible(ghostRef.current)
           setDraft(chosen)
-          if (displayed) record('filled', pick)
+          if (displayed) record('filled', pick, chosen)
           event.preventDefault()
           event.stopPropagation()
         }
@@ -464,8 +470,10 @@
       const suffix = prefixActive && prefix !== null ? prefix.suffix : ''
       const label = hintLabel(candidates.length, pick, mode === 'prefix' ? 'prefix' : 'candidate')
       const offset = mode === 'prefix' && caretTick >= 0 ? caretOffset(target) : null
-      // 草稿非空时把后缀放在光标所在位置；拿不到光标就退回占位符位置，不压在字上。
-      const style = mode === 'prefix' && offset !== null
+      // 草稿非空时后缀必须贴着光标；量不到光标就整条不画——
+      // 退回占位符位置会正好压在已输入的草稿上，比不显示更糟。
+      if (mode === 'prefix' && offset === null) return anchor
+      const style = mode === 'prefix'
         ? {...GHOST, inset: 'auto', left: `${offset.left}px`, top: `${offset.top}px`, right: 'auto', bottom: 'auto'}
         : GHOST
       const hint = React.createElement('span', {style: HINT_STYLE}, label)

@@ -258,6 +258,15 @@ check('G8j', t.hintLabel(3, 1, 'candidate') === 'Tab 2/3 · ↵', '多条提示 
 check('G8k', t.hintLabel(1, 0, 'prefix') === 'Tab', '前缀模式提示 Tab')
 check('G8l', t.hintLabel(3, 0, 'prefix') === 'Tab 补全', '前缀模式多条也只提补全')
 
+// G9：晚到只在「本轮灰字没展示过 + 到手时已在打字」时计
+const lateArgs = (over) => ({ enabled: true, fresh: true, text: '跑一遍全量测试', running: false, shown: false, draft: '我已经在打字', ...over })
+check('G9a', t.lateArrival(...Object.values(lateArgs({}))) === true, '从未展示且草稿非空 → 记晚到')
+check('G9b', t.lateArrival(...Object.values(lateArgs({ shown: true }))) === false, '灰字展示过 → 不算晚到')
+check('G9c', t.lateArrival(...Object.values(lateArgs({ draft: '   ' }))) === false, '草稿为空或空白 → 不算晚到')
+check('G9d', t.lateArrival(...Object.values(lateArgs({ running: true }))) === false, '本轮还在生成 → 不算晚到')
+check('G9e', t.lateArrival(...Object.values(lateArgs({ enabled: false }))) === false, '插件关掉 → 不算晚到')
+check('G9f', t.lateArrival(...Object.values(lateArgs({ fresh: false }))) === false, '回合已过期 → 不算晚到')
+
 
 console.log(`\n${fail === 0 ? 'ALL PASS' : 'FAILED'} pass=${pass} fail=${fail}`)
 

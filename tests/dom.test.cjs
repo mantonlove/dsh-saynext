@@ -17,6 +17,7 @@ function node(tag) {
     children: [],
     style: {},
     listeners: [],
+    getBoundingClientRect: () => ({left: 0, top: 0, right: 600, bottom: 24, width: 600, height: 24}),
     textContent: '',
     setAttribute: (k, v) => attrs.set(k, v),
     removeAttribute: (k) => attrs.delete(k),
@@ -44,6 +45,16 @@ const document = {
   documentElement: node('html'),
   activeElement: null,
   visibilityState: 'visible',
+  // 光标默认落在 (120, 8)：前缀灰字据此贴到已输入的草稿后面。
+  getSelection: () => ({
+    rangeCount: 1,
+    getRangeAt: () => ({
+      cloneRange: () => ({
+        collapse: () => {},
+        getBoundingClientRect: () => ({left: 120, top: 8, right: 120, bottom: 24, width: 0, height: 16}),
+      }),
+    }),
+  }),
   getElementById: (id) => {
     const walk = (n) => { if (n.getAttribute('id') === id) return n; for (const c of n.children ?? []) { const hit = walk(c); if (hit) return hit } return null }
     return walk(document.head)
@@ -154,11 +165,23 @@ const windowStub = {
   removeEventListener: (type, fn) => { const i = windowListeners.findIndex((l) => l.type === type && l.fn === fn); if (i >= 0) windowListeners.splice(i, 1) },
   __ModuleLoader__: { load: ({ factory }) => { capturedExports = factory((n) => (n === 'react' ? React : n === 'react-dom' ? ReactDOM : undefined)) } },
 }
+const localStore = new Map()
+windowStub.localStorage = {
+  getItem: (k) => (localStore.has(k) ? localStore.get(k) : null),
+  setItem: (k, v) => localStore.set(k, String(v)),
+  removeItem: (k) => localStore.delete(k),
+}
+const perfOf = () => JSON.parse(localStore.get('saynext.perf') ?? 'null') ?? { latency: [], late: 0 }
 let capturedExports = null
 vm.runInNewContext(code, { window: windowStub, document, setTimeout: (f) => setTimeout(f, 0), clearTimeout, setInterval: (f) => setInterval(f, 100000), clearInterval, console }, { filename: 'client.js' })
 
 const payload = { rev: 1, items: [{ sessionId: 's1', text: '把 index.js 的报错再跑一遍', turn: 3 }] }
-const settings = { describe: async () => ({ namespaces: [{ ns: 'saynext', value: { hint: JSON.stringify(payload) } }] }) }
+let enabledFlag
+const settings = {
+  describe: async () => ({
+    namespaces: [{ ns: 'saynext', value: { hint: JSON.stringify(payload), ...(enabledFlag === undefined ? {} : { enabled: enabledFlag }) } }],
+  }),
+}
 
 let draft = ''
 let running = false
@@ -362,6 +385,29 @@ await fresh({ d: '把 index', items: three })
   const mark = filled.length
   const enter = press('Enter')
   check('H21c', enter.prevented === false && filled.length === mark, '草稿非空时 Enter 交给宿主发送')
+}
+
+// H21d：量不到光标时，前缀模式整条不画（不把后缀压在已输入的草稿上）
+const caretSelection = document.getSelection
+document.getSelection = () => ({ rangeCount: 0 })
+await fresh({ d: '把 index', items: three })
+check('H21d', findGhost(card).length === 0, `ghost=${findGhost(card).length}`)
+document.getSelection = caretSelection
+
+// H23：前缀补全与候选灰字共用闸门——插件关掉、本轮还在生成时都不出字
+enabledFlag = false
+await fresh({ d: '把 index', items: three })
+check('H23a', findGhost(card).length === 0, `ghost=${findGhost(card).length}`)
+enabledFlag = undefined
+await fresh({ d: '把 index', r: true, items: three })
+check('H23b', findGhost(card).length === 0, `ghost=${findGhost(card).length}`)
+
+// H22：晚到只统计「灰字一次都没画出来过、到手时已经在打字」的情况
+{
+  localStore.clear()
+  const late = [{ sessionId: 's1', turn: 8, text: '跑一遍全量测试' }]
+  await fresh({ d: '我已经在打字了', items: late, tl: timelineOf(8, 'closed', 'completed') })
+  check('H22a', perfOf().late === 1, `late=${perfOf().late}`)
 }
 
 console.log(`\n${bad === 0 ? 'ALL PASS' : 'FAILED'} pass=${ok} fail=${bad}`)

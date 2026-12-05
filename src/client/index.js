@@ -57,7 +57,7 @@ window.__ModuleLoader__.load({
     exports.inject = inject
     // 仅供本地测试注入；宿主不会设置这个开关，正式运行时连属性都不存在。
     if (typeof window !== 'undefined' && window.__SAYNEXT_TEST__ === true) {
-      exports.__test = { ghostVisible, findGhostTarget, GHOST, ensureStyle, unwrap, turnState, matchesLatest, redact, candidateList, prefixMatch, hintLabel, caretOffset, summarizeStats, followingMessage, judgePair, decision, preference, setSharing, restoreDownloadChoice, updateRound, flushSamples, nextSample, reconcile }
+      exports.__test = { ghostVisible, findGhostTarget, GHOST, ensureStyle, unwrap, turnState, matchesLatest, redact, candidateList, prefixMatch, hintLabel, caretOffset, lateArrival, summarizeStats, followingMessage, judgePair, decision, preference, setSharing, restoreDownloadChoice, updateRound, flushSamples, nextSample, reconcile }
     }
     return module.exports
   },

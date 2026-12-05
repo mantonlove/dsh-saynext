@@ -41,6 +41,49 @@ test('可在下载前拒绝或同意；得到字节相同的安装包和各自�
   }
 })
 
+test('Tab 切到第 2 条再原样发送计为 exact',async()=>{
+  const {IDBFactory}=await import('fake-indexeddb')
+  const {readFile}=await import('node:fs/promises')
+  const {runInNewContext}=await import('node:vm')
+  const source=await readFile(new URL('../lib/client.js',import.meta.url),'utf8')
+  const win=new EventTarget()
+  win.indexedDB=new IDBFactory()
+  win.__SAYNEXT_TEST__=true
+  let api
+  win.__ModuleLoader__={load:({factory})=>{api=factory(()=>({})).__test}}
+  runInNewContext(source,{window:win,crypto,Event,AbortController,setTimeout,clearTimeout})
+  const at=Date.now()
+  await api.updateRound('tab',2,'shown','第一条候选',at)
+  // 用户按 Tab 切到第二条再原样发送：filled 记的是实际填入的文本。
+  await api.updateRound('tab',2,'filled','第一条候选',at,1,'第二条候选')
+  const rows=await new Promise((resolve,reject)=>{
+    const open=win.indexedDB.open('dsh-saynext-local-stats')
+    open.onsuccess=()=>{
+      const db=open.result
+      const get=db.transaction('rounds').objectStore('rounds').getAll()
+      get.onsuccess=()=>resolve(get.result)
+      get.onerror=()=>reject(get.error)
+    }
+    open.onerror=()=>reject(open.error)
+  })
+  const row=rows.find(r=>r.sessionId==='tab')
+  assert.equal(row.filledText,'第二条候选')
+  const node=(kind,text,attachment=false)=>({kind,data:{source:{kind:'user'},content:attachment?[{type:'text',text},{type:'image'}]:[{type:'text',text}]}})
+  const chat={
+    timeline:{turns:new Map([[2,{status:'closed',start:{time:at}}],[3,{status:'closed',start:{time:at}}]])},
+    locations:{getTurn:(turn)=>turn===3?['u3']:[]},
+    nodes:new Map([['u3',node('user','第二条候选')]]),
+  }
+  await api.reconcile('tab',chat)
+  const after=await new Promise((resolve)=>{
+    const open=win.indexedDB.open('dsh-saynext-local-stats')
+    open.onsuccess=()=>{
+      const get=open.result.transaction('rounds').objectStore('rounds').get(['tab',2])
+      get.onsuccess=()=>resolve(get.result)
+    }
+  })
+  assert.equal(after.outcome,'exact')
+})
 import {githubWriter} from '../feedback/github.mjs'
 test('GitHub 写入只允许指定的私有仓库，并按版本去重',async()=>{
   let privateRepo=false, puts=0, stored

@@ -63,7 +63,7 @@
     }
 
     // 同一设备的多个窗口在同一个读写事务内合并，视图重绘不会增加回合数。
-    async function updateRound(sessionId, turn, change, value, eventTime, detail) {
+    async function updateRound(sessionId, turn, change, value, eventTime, detail, filledText) {
       await startupChoice
       const db = await statsDb()
       return new Promise((resolve, reject) => {
@@ -79,7 +79,13 @@
             changed = true
           }
           if (change === 'shown' || change === 'filled') {
-            if (row.text && row.text !== value) return
+            // shown 只记「第一次显示的那句」；filled 可能是用户 Tab 切到的第 2/3 条，
+            // 所以 filled 不拿 value 去和 row.text 比，改为单独记下实际填进输入框的文本。
+            if (change === 'shown' && row.text && row.text !== value) return
+            if (change === 'filled' && typeof filledText === 'string' && filledText.trim() !== '') {
+              const filled = filledText.slice(0, 600)
+              if (row.filledText !== filled) { row.filledText = filled; changed = true }
+            }
             if (!row.text) { row.text = value; row.pending = 1; changed = true }
             if (change === 'filled' && !row.filled) { row.filled = true; changed = true }
             if (change === 'filled' && Number.isSafeInteger(detail)) { row.candidateIndex = detail; changed = true }
@@ -141,9 +147,11 @@
         const follow = followingMessage(chat, row.turn)
         if (follow === undefined) continue
         if (follow === null && row.outcome && row.outcome !== 'no-send') continue
+        // 用户可能 Tab 切到第 2/3 条再原样发送；比对基准优先用实际填入的文本。
+        const expected = row.filledText ?? row.text
         let outcome = 'no-send'
-        if (follow) outcome = follow.attachment ? 'attachment' : follow.text === row.text ? 'exact' : 'different'
-        const auto = judgePair(row.text, follow, priorRequest(chat, row.turn))
+        if (follow) outcome = follow.attachment ? 'attachment' : follow.text === expected ? 'exact' : 'different'
+        const auto = judgePair(expected, follow, priorRequest(chat, row.turn))
         let previousUser = null, previousAssistant = null
         if (row.shareId && feedbackTarget) {
           previousUser = priorRequest(chat, row.turn).slice(0,1200)
