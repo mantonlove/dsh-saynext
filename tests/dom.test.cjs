@@ -188,8 +188,9 @@ const findGhost = (n, out = []) => {
   return out
 }
 
-function mountSlot({ d = '', r = false, noConv = false, tl = undefined }) {
+function mountSlot({ d = '', r = false, noConv = false, tl = undefined, items = undefined }) {
   if (tl !== undefined) timeline = tl
+  if (items !== undefined) payload.items = items
   draft = d; running = r
   slotProps = {
     useInput: (sel) => sel({ draft }),
@@ -200,11 +201,18 @@ function mountSlot({ d = '', r = false, noConv = false, tl = undefined }) {
   if (!noConv) {
     slotProps.useConversation = (sel) => sel({ views: { get: (key) => (key === 'chat' ? { timeline } : undefined) } })
   }
-  // 上一次挂载的 portal 内容由 React 卸载时移除，这里手动清掉
-  grow.children = grow.children.filter((c) => {
-    if (c.getAttribute && c.getAttribute('data-saynext') === 'ghost') { c.parentElement = null; return false }
-    return true
-  })
+  // 上一次挂载的 portal 内容由 React 卸载时移除，这里手动清掉（含 aria-live 那层）
+  const purge = (node) => {
+    if (!node?.children) return
+    node.children = node.children.filter((child) => {
+      const mark = child.getAttribute?.('data-saynext')
+      if (mark === 'ghost' || mark === 'live') { child.parentElement = null; return false }
+      purge(child)
+      return true
+    })
+  }
+  purge(grow)
+  purge(card)
   // 上一次挂载的清理（等价于 React 卸载时跑 effect cleanup）
   for (const h of hooks) if (typeof h?.cleanup === 'function') h.cleanup()
   hooks = []
@@ -309,6 +317,52 @@ check('H18', findGhost(card).length === 0 && filled.length === before18 && ev18.
   document.activeElement = editor
   for (const listener of windowListeners.filter((entry) => entry.type === 'keydown')) listener.fn(event)
   check('H19b', filled.at(-1) === replacement, 'Enter 收下热重载后的新建议')
+
+
+// H20：多候选 Tab 切换，Enter 填当前选中那条
+const three = [{ sessionId: 's1', turn: 3, text: '把 index.js 的报错再跑一遍', candidates: ['把 index.js 的报错再跑一遍', '先跑一遍 README 的安装三步', '把 tests 里的 H6 断言改回'] }]
+const press = (key) => {
+  const ev = { key, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, isComposing: false, prevented: false, stopped: false, preventDefault() { this.prevented = true }, stopPropagation() { this.stopped = true } }
+  for (const l of [...windowListeners]) if (l.type === 'keydown') l.fn(ev)
+  return ev
+}
+const fresh = async (opts) => {
+  const mark = windowListeners.length
+  mountSlot({ tl: timelineOf(3, 'closed', 'completed'), ...opts })
+  windowListeners.splice(0, mark)
+  await new Promise((r) => setTimeout(r, 40))
+}
+await fresh({ items: three })
+{
+  const g = findGhost(card).at(-1)
+  check('H20a', g?.getAttribute('data-saynext-candidates') === '3' && g?.getAttribute('data-saynext-index') === '0' &&
+    g?.getAttribute('data-saynext-mode') === 'candidate' && (g?.textContent ?? '') === three[0].candidates[0],
+    `candidates=${g?.getAttribute('data-saynext-candidates')} index=${g?.getAttribute('data-saynext-index')} text=${g?.textContent}`)
+  document.activeElement = editor
+  const tab = press('Tab')
+  await new Promise((r) => setTimeout(r, 40))
+  const g2 = findGhost(card).at(-1)
+  check('H20b', tab.prevented === true && g2?.getAttribute('data-saynext-index') === '1' && (g2?.textContent ?? '') === three[0].candidates[1],
+    `index=${g2?.getAttribute('data-saynext-index')} text=${g2?.textContent}`)
+  const before = filled.length
+  const enter = press('Enter')
+  check('H20c', enter.prevented === true && filled.length === before + 1 && filled.at(-1) === three[0].candidates[1], `setDraft=${filled.at(-1)}`)
+}
+
+// H21：草稿是候选前缀时，灰字只显示后缀，Tab 补全，Enter 不劫持
+await fresh({ d: '把 index', items: three })
+{
+  const g = findGhost(card).at(-1)
+  check('H21a', g?.getAttribute('data-saynext-mode') === 'prefix' && (g?.textContent ?? '') === '.js 的报错再跑一遍',
+    `mode=${g?.getAttribute('data-saynext-mode')} text=${g?.textContent}`)
+  document.activeElement = editor
+  const before = filled.length
+  const tab = press('Tab')
+  check('H21b', tab.prevented === true && filled.length === before + 1 && filled.at(-1) === three[0].candidates[0], `setDraft=${filled.at(-1)}`)
+  const mark = filled.length
+  const enter = press('Enter')
+  check('H21c', enter.prevented === false && filled.length === mark, '草稿非空时 Enter 交给宿主发送')
+}
 
 console.log(`\n${bad === 0 ? 'ALL PASS' : 'FAILED'} pass=${ok} fail=${bad}`)
   process.exit(bad === 0 ? 0 : 1)

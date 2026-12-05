@@ -563,5 +563,18 @@ for (const suffix of ['', partial]) {
     `单条不合格不放弃整轮 calls=${calls.n} chosen=${chosen}`)
 }
 
+// 阶段3：三条候选一起下发，第一条仍是 text
+{
+  const { writes } = await run(['把 index.js 的报错再跑一遍\n先跑一遍 README 的安装三步\n把 tests 里的 H6 断言改回'])
+  const item = JSON.parse(writes[0]?.hint ?? '{}').items?.[0] ?? {}
+  check('K49', Array.isArray(item.candidates) && item.candidates.length === 3 && item.candidates[0] === item.text,
+    `candidates=${JSON.stringify(item.candidates)}`)
+}
+{
+  const { writes } = await run(['把 README 的安装三步补齐'])
+  const item = JSON.parse(writes[0]?.hint ?? '{}').items?.[0] ?? {}
+  check('K50', Array.isArray(item.candidates) && item.candidates.length === 1, `candidates=${JSON.stringify(item.candidates)}`)
+}
+
 console.log(`\n${bad === 0 ? 'ALL PASS' : 'FAILED'} pass=${ok} fail=${bad}`)
 process.exit(bad === 0 ? 0 : 1)

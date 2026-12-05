@@ -20,10 +20,15 @@ It does not settle for agreement: when the assistant is waiting on a choice it p
 ## Three moves
 
 1. A turn finishes normally → one grey line appears in the input box. Generation takes a moment; if it fails or times out, that turn is skipped and nothing partial is written.
-2. Press **Enter** → that line becomes your draft, cursor at the end, **nothing is sent**.
-3. Edit it if you like; press **Enter** again to actually send.
+2. Press **Tab** when more than one candidate is offered → the line cycles through them.
+3. Press **Enter** → the line you are looking at becomes your draft, cursor at the end, **nothing is sent**.
+4. Edit it if you like; press **Enter** again to actually send.
 
-When focus is elsewhere (sidebar search, settings field, rename box), the plugin leaves Enter alone and that control behaves as usual.
+The grey line ends with a small key hint: `↵` for a single candidate, `Tab 1/3 · ↵` when several are offered.
+
+Typing halfway also works: when your draft is exactly the start of a candidate, only the remainder is shown, right after the cursor; **Tab** completes the whole line. In that state **Enter belongs to the host** — it sends, and the plugin does not take it.
+
+When focus is elsewhere (sidebar search, settings field, rename box), the plugin leaves Enter and Tab alone and that control behaves as usual.
 
 ## Highlights
 

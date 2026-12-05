@@ -241,6 +241,24 @@ check('G7h', t.redact('卡 6222021234567890123') === '卡 <number>')
 check('G7i', t.redact(null) === null && t.redact('') === '', 'null 与空串原样返回')
 check('G7j', t.redact('把 README 的安装三步补齐') === '把 README 的安装三步补齐', '普通句子不被误伤')
 
+// G8：候选列表、前缀匹配与按键提示
+check('G8a', JSON.stringify(t.candidateList({text:'只有一句'}, '只有一句')) === JSON.stringify(['只有一句']), '老载荷按单条处理')
+check('G8b', t.candidateList({candidates:['a','b','c','d']}, 'a').length === 3, '候选最多三条')
+check('G8c', t.candidateList({candidates:['','  ']}, '').length === 0, '空白候选被丢掉')
+{
+  const m = t.prefixMatch(['先跑一遍 README 的安装三步'], '先跑一遍')
+  check('G8d', m?.index === 0 && m?.suffix === ' README 的安装三步' && m?.full === '先跑一遍 README 的安装三步', JSON.stringify(m))
+  check('G8e', t.prefixMatch(['先跑一遍'], '先跑一遍') === null, '完全相等不算前缀')
+  check('G8f', t.prefixMatch(['先跑一遍'], '换个说法') === null, '不是前缀就不补全')
+  check('G8g', t.prefixMatch(['先跑一遍'], '  ') === null, '空白草稿不补全')
+  check('G8h', t.prefixMatch(['第一句','把 index.js 修好'], '把 index')?.index === 1, '匹配到第二条也能补全')
+}
+check('G8i', t.hintLabel(1, 0, 'candidate') === '↵', '单条只提示回车')
+check('G8j', t.hintLabel(3, 1, 'candidate') === 'Tab 2/3 · ↵', '多条提示 Tab 序号')
+check('G8k', t.hintLabel(1, 0, 'prefix') === 'Tab', '前缀模式提示 Tab')
+check('G8l', t.hintLabel(3, 0, 'prefix') === 'Tab 补全', '前缀模式多条也只提补全')
+
+
 console.log(`\n${fail === 0 ? 'ALL PASS' : 'FAILED'} pass=${pass} fail=${fail}`)
 
 process.exit(fail === 0 ? 0 : 1)
