@@ -5,7 +5,7 @@
 **When an answer ends, your next sentence appears in the input box.**
 Press Enter once to keep it, press again to send — it never decides for you, it only suggests what to say.
 
-![A grey suggestion: press Enter to move it into the input box, press Enter again to send](https://raw.githubusercontent.com/mantonlove/dsh-saynext/main/assets/saynext.png)
+![SayNext 0.2: when a turn ends, the next line appears inside the composer; Tab cycles candidates, Enter fills, Enter again sends](https://raw.githubusercontent.com/mantonlove/dsh-saynext/main/assets/saynext-0.2-hero-en.jpg)
 
 ## What it solves
 
@@ -29,6 +29,17 @@ The grey line ends with a small key hint: `↵` for a single candidate, `Tab 1/3
 Typing halfway also works: when your draft is exactly the start of a candidate, only the remainder is shown, right after the cursor; **Tab** completes the whole line. In that state **Enter belongs to the host** — it sends, and the plugin does not take it.
 
 When focus is elsewhere (sidebar search, settings field, rename box), the plugin leaves Enter and Tab alone and that control behaves as usual.
+
+## What is new in 0.2
+
+- **Up to three candidates, picked locally**: one request returns three lines; the plugin ranks them "clean first, then concrete". Lines that repeat the assistant, reuse identifiers only the assistant used, or talk about the plugin itself are retried with a reason at most twice, then accepted as degraded; only pure agreement, filler or empty output produces nothing.
+- **`Tab` cycles, `Enter` works in two steps**: with several candidates `Tab` walks the list and the hint reads `Tab 1/3 · ↵`; `Enter` only moves the current line into the draft, a second `Enter` sends.
+- **Prefix completion**: when what you have typed is a prefix of a candidate, only the remainder is drawn after the caret and `Tab` completes the line; here `Enter` stays with the host, which sends.
+- **Separate model and effort**: `provider` / `model` / `reasoningEffort` can be set independently so generation can run on a lighter model; the default follows the session and the adapter's own default, and only `max` asks the model for its highest tier.
+- **On-device stats**: the panel reports intent hit rate, coverage, direct-use rate, plus unfilled turns, late arrivals and average generation time.
+- **Redaction before upload**: optional shared samples have ID numbers, phone numbers, emails, JWTs and tokens replaced with placeholders before anything leaves the machine; sharing is off by default.
+
+![Prefix completion and the stats panel: Tab completes the line; on-device intent hit, coverage and latency; automatic redaction before upload](https://raw.githubusercontent.com/mantonlove/dsh-saynext/main/assets/saynext-0.2-features-en.jpg)
 
 ## Highlights
 
@@ -159,7 +170,7 @@ Desktop applies the download choice automatically. Suggestion Statistics shows t
 - Only **this session's summary, relevant references and recent conversation text** is sent to the provider / model you configured in DSH for that session. A build with an author feedback endpoint also transmits the disclosed samples after the user opts in; if the provider you configured is itself a third-party service, that text travels under that service's terms.
 - The result is a small JSON blob stored in the plugin's own config namespace `saynext.hint`, inside your DSH profile config, not in the project directory.
 - The trace log goes to `~/.dsh/saynext/trace.log` by default (the log directory is created with mode 0700, the file with 0600; the size is checked every 200 writes, so a file past 512 KB is rotated at that check, not necessarily on the very next write). It **never records conversation text**: only session id, turn number, suggestion length, the chosen provider/model (with its source) and a few status lines (`apply`, `bus attach`, `skip short transcript`, `publish try`); set `DSH_SAYNEXT_TRACE=0` to disable it.
-- The three most recent turns receive 1,440, 900 and 550 UTF-16 code units respectively. The session summary and a relevant earlier reference are included separately. The output budget is 900 tokens and the default timeout is 20 seconds. The model can offer up to three lines, each limited to 40 Chinese characters and 80 code units. Empty output and an explicit skip end generation. When all candidates fail screening, the plugin retries at most twice and leaves the composer empty if none passes.
+- The three most recent turns receive 1,440, 900 and 550 UTF-16 code units respectively. The session summary and a relevant earlier reference are included separately. The output budget is 2000 tokens and the default timeout is 20 seconds. The model can offer up to three lines, each limited to 40 Chinese characters and 80 code units. Empty output and an explicit skip end generation. When all candidates fail screening, the plugin retries at most twice and leaves the composer empty if none passes.
 
 ## Boundaries
 
