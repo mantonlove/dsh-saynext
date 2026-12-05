@@ -138,9 +138,12 @@ In the mount block of `~/.dsh/profiles/desktop/cordis.patch.yml`:
       cooldownMs: 0            # minimum gap between the first requests of consecutive turns of the same session, measured from the start of the turn's attempt; the same-turn retries are not gated; 0 = no limit
       minTranscriptChars: 40   # shorter transcripts are not worth asking about
       timeoutMs: 20000         # per-generation timeout; stops waiting and keeps newline-terminated candidates
+      provider: ''             # empty = follow the current session; set together with model to pin one
+      model: ''
+      reasoningEffort: default # default = adapter default; low/medium/high pass through; max asks for the top tier
 ```
 
-All four live in the mount block and are read when the plugin loads; a change takes effect after the plugin reloads (restarting the app is the simplest way). Client-side changes only need a window refresh.
+All seven live in the mount block and are read when the plugin loads; a change takes effect after the plugin reloads (restarting the app is the simplest way). Client-side changes only need a window refresh.
 
 The plugin declares the DSH range `>=0.2.0-rc.2 <0.4.0-0`; DSH outside that range will not load it.
 

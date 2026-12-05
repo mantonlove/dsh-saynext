@@ -13,8 +13,8 @@ const check = (id, cond, detail = '') => {
 }
 
 /** 每调用一次 llm.stream 就从队列里取一句（取完就不说话）。 */
-function makeCtx(texts, messages) {
-  const calls = { prompts: [], systems: [], n: 0 }
+function makeCtx(texts, messages, extra = {}) {
+  const calls = { prompts: [], systems: [], requests: [], n: 0 }
   const writes = []
   const handlers = []
   const session = {
@@ -35,6 +35,7 @@ function makeCtx(texts, messages) {
       stream: (params) => {
         calls.prompts.push(params.messages?.[0]?.content?.[0]?.text ?? '')
         calls.systems.push(params.system)
+        calls.requests.push(params)
         const entry = texts[Math.min(calls.n, texts.length - 1)]
         const text = entry !== null && typeof entry === 'object' ? entry.text : entry
         const fail = entry !== null && typeof entry === 'object' && entry.fail === true
@@ -45,16 +46,18 @@ function makeCtx(texts, messages) {
           else if (entry?.finish !== null) yield { type: 'finish', reason: { kind: entry?.finish ?? 'stop' } }
         })()
       },
+      ...(extra.llm ?? {}),
     },
     inject: (_names, fn) => fn(),
     root: null,
+    ...(extra.ctx ?? {}),
   }
   return { ctx, calls, writes, fire: (turn = 7) => handlers.forEach((h) => h.name === 'session/event' && h.fn(session, { type: 'turn/end', data: { turn, reason: { kind: 'completed' } } })) }
 }
 
-async function run(texts, messages) {
-  const { ctx, calls, writes, fire } = makeCtx(texts, messages)
-  mod.apply(ctx, {})
+async function run(texts, messages, config = {}, extra = {}) {
+  const { ctx, calls, writes, fire } = makeCtx(texts, messages, extra)
+  mod.apply(ctx, config)
   fire()
   await new Promise((r) => setTimeout(r, 60))
   return { calls, writes }
@@ -500,6 +503,64 @@ for (const suffix of ['', partial]) {
 {
   const { calls, writes } = await run([' '.repeat(639) + partial])
   check('K40', calls.n === 1 && writes.length === 0, '本地达到接收上限也丢弃末尾半句')
+}
+
+
+// 阶段2：模型与思考档可配置、耗时记录、unsupported 不再一击放弃
+{
+  const { calls, writes } = await run(['把 README 的安装三步补齐'], undefined, { provider: 'cheap', model: 'cheap-1' })
+  check('K41', calls.requests[0]?.provider === 'cheap' && calls.requests[0]?.model === 'cheap-1' && writes.length === 1,
+    `provider=${calls.requests[0]?.provider} model=${calls.requests[0]?.model}`)
+}
+{
+  const { calls } = await run(['把 README 的安装三步补齐'])
+  check('K42', calls.requests[0]?.reasoningEffort === undefined, '默认不指定思考档')
+}
+{
+  const { calls } = await run(['把 README 的安装三步补齐'], undefined, { reasoningEffort: 'high' })
+  check('K43', calls.requests[0]?.reasoningEffort === 'high', `effort=${calls.requests[0]?.reasoningEffort}`)
+}
+{
+  let asked = 0
+  const { calls } = await run(['把 README 的安装三步补齐'], undefined, { reasoningEffort: 'max' }, {
+    llm: { resolveModelInfo: async () => { asked += 1; return { reasoning: { efforts: [{ id: 'low' }, { id: 'max' }] } } } },
+  })
+  check('K44', calls.requests[0]?.reasoningEffort === 'max' && asked === 1, `effort=${calls.requests[0]?.reasoningEffort} asked=${asked}`)
+}
+{
+  let asked = 0
+  const { calls } = await run(['把 README 的安装三步补齐'], undefined, {}, {
+    llm: { resolveModelInfo: async () => { asked += 1; return { reasoning: { efforts: [{ id: 'max' }] } } } },
+  })
+  check('K45', asked === 0 && calls.requests[0]?.reasoningEffort === undefined, '非 max 策略不去问模型要档位')
+}
+{
+  const { writes } = await run(['把 README 的安装三步补齐'])
+  const item = JSON.parse(writes[0]?.hint ?? '{}').items?.[0] ?? {}
+  check('K46', Number.isFinite(item.latencyMs) && item.latencyMs >= 0 && Number.isFinite(item.turnEndAt),
+    `latency=${item.latencyMs}`)
+}
+{
+  const messages = [
+    { role: 'user', content: '这个导出怎么做？' },
+    { role: 'assistant', content: '可以走 A 方案，或者其他第三方导出工具。或者你直接付款买现成的？' },
+  ]
+  const { calls, writes } = await run(['用 A 方案付款', '用 A 方案付款', '用 A 方案付款'], messages)
+  check('K47', calls.n === 3 && writes.length === 0, `unsupported 会重问两次再放弃 calls=${calls.n} writes=${writes.length}`)
+}
+{
+  const messages = [
+    { role: 'user', content: '这个导出怎么做？' },
+    { role: 'assistant', content: '可以走 A 方案，或者其他第三方导出工具。或者你直接付款买现成的？' },
+  ]
+  const flat = [
+    { role: 'user', content: '这个导出怎么做？' },
+    { role: 'assistant', content: '导出脚本在 tools/export.mjs，跑它就会生成 zip。' },
+  ]
+  const { calls, writes } = await run(['好的，可以\n跑一遍 tools/export.mjs 看输出'], flat)
+  const chosen = JSON.parse(writes.at(-1)?.hint ?? '{}').items?.[0]?.text
+  check('K48', calls.n === 1 && chosen === '跑一遍 tools/export.mjs 看输出',
+    `单条不合格不放弃整轮 calls=${calls.n} chosen=${chosen}`)
 }
 
 console.log(`\n${bad === 0 ? 'ALL PASS' : 'FAILED'} pass=${ok} fail=${bad}`)
