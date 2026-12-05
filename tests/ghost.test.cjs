@@ -229,5 +229,18 @@ check('G7g', t.unwrap(null) === undefined && t.unwrap('x') === undefined, '非�
   check('恢复自动和保留待判断',t.decision({...corrected,severe:null},'severe') === true && t.decision(remaining,'intent')==='unknown')
 }
 
+// G7 上传前脱敏：命中即替换成占位符，未命中的句子保持原样
+check('G7a', t.redact('身份证 110105199003071234 请核对') === '身份证 <id> 请核对')
+check('G7b', t.redact('电话 13812345678') === '电话 <phone>')
+check('G7c', t.redact('邮箱 a.b@example.com') === '邮箱 <email>')
+check('G7d', t.redact('key sk-abcdefghijklmnop') === 'key <key>')
+check('G7e', t.redact('t ghp_abcdefghijklmnopqrst') === 't <key>')
+check('G7f', t.redact('Authorization: Bearer abcdefghijklmnop') === 'Authorization: Bearer <token>')
+check('G7g', t.redact('jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijklmnopqrstuvwx') === 'jwt <jwt>')
+check('G7h', t.redact('卡 6222021234567890123') === '卡 <number>')
+check('G7i', t.redact(null) === null && t.redact('') === '', 'null 与空串原样返回')
+check('G7j', t.redact('把 README 的安装三步补齐') === '把 README 的安装三步补齐', '普通句子不被误伤')
+
 console.log(`\n${fail === 0 ? 'ALL PASS' : 'FAILED'} pass=${pass} fail=${fail}`)
+
 process.exit(fail === 0 ? 0 : 1)

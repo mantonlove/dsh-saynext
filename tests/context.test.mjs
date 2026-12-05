@@ -63,3 +63,33 @@ test('将确认指回用户回应的原话，不把询问是否采用记成决�
   assert.match(x.summary,/已确认要求：第2轮·用户：可以，就这么做。（所回应的第1轮助手原话：我建议选周五下午。/)
   assert.doesNotMatch(x.summary,/已确认要求：第1轮/)
 })
+
+test('最后一轮只有助手消息时回退到最近一条用户原话，并把本轮助手回答带进上下文', () => {
+  const x = frameTranscript({ log: [
+    event('turn/start', { turn: 1 }),
+    event('user/message', { source: { kind: 'user' }, content: '把 README 的安装三步补齐' }),
+    event('assistant/message', { turn: 1, message: { content: '已改完中文那份。' } }),
+    event('turn/end', { turn: 1, reason: { kind: 'completed' } }),
+    event('turn/start', { turn: 2 }),
+    event('user/message', { source: { kind: 'queue' }, content: '继续' }),
+    event('assistant/message', { turn: 2, message: { content: '英文那份也补齐了。' } }),
+    event('turn/end', { turn: 2, reason: { kind: 'completed' } }),
+  ] }, 2)
+  assert.equal(x.reason, 'ok')
+  assert.equal(x.prompt === '', false)
+  assert.deepEqual(x.requests, ['把 README 的安装三步补齐'])
+  assert.match(x.prompt, /英文那份也补齐了/)
+  assert.equal(x.messages.at(-1).role, 'assistant')
+  assert.match(x.messages.at(-1).content, /英文那份也补齐了/)
+})
+
+test('没有用户原话时区分空日志与只有助手的日志', () => {
+  assert.equal(frameTranscript({ log: [] }, 1).reason, 'empty-log')
+  const onlyAssistant = frameTranscript({ log: [
+    event('turn/start', { turn: 1 }),
+    event('assistant/message', { turn: 1, message: { content: '任务已完成。' } }),
+    event('turn/end', { turn: 1, reason: { kind: 'completed' } }),
+  ] }, 1)
+  assert.equal(onlyAssistant.reason, 'no-user')
+  assert.equal(onlyAssistant.prompt, '')
+})
