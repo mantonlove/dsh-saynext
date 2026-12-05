@@ -195,8 +195,10 @@ Set `enabled: false` to stop model calls, or remove `dsh-saynext` from `dsh.prof
 ## Development
 
 ```
-lib/index.js     host: listen for turn/end, call the model, write `hint`
-lib/client.js    UI: read `hint`, draw the grey line, take over Enter
+lib/index.js     host: listen for turn/end, call the model, write `hint` (source is the product)
+lib/client.js    UI bundle: produced from src/client/ through esbuild
+src/client/      UI source: overlay / stats-db / judge / redaction / sharing / stats-panel
+build.mjs        concatenate + transpile into the single-file lib/client.js
 cordis.patch.yml mount declaration
 assets/          README illustration
 docs/            optimisation list (past review record)

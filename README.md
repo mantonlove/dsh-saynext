@@ -200,14 +200,18 @@ pnpm add dsh-saynext@latest
 **会不会替我把消息发出去？**
 不会。第一次 Enter 只写进输入框；发送永远要你自己再按一次。
 
+改界面侧源码后先 `npm run build`（`npm test` 也会先跑一次构建），再刷新窗口。
+
 **怎么彻底关掉？**
 `enabled: false` 停掉模型调用，或直接从 `dsh.profile.bundles` 里移除 `dsh-saynext`。
 
 ## 开发
 
 ```
-lib/index.js     宿主侧：监听 turn/end、调模型、写 hint
-lib/client.js    界面侧：读 hint、在编辑区画灰字、接管 Enter / Tab
+lib/index.js     宿主侧：监听 turn/end、调模型、写 hint（源码即产物）
+lib/client.js    界面侧产物：由 src/client/ 拼接后交给 esbuild 转译
+src/client/      界面侧源码：overlay / stats-db / judge / redaction / sharing / stats-panel
+build.mjs        拼接 + 转译，输出单文件 lib/client.js
 cordis.patch.yml 挂载声明
 assets/          README 插图
 docs/            优化清单（历史审阅记录）

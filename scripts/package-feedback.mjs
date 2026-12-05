@@ -22,7 +22,8 @@ try {
   const client=join(stage,'lib/client.js')
   const source=await readFile(client,'utf8')
   const marker=/\/\* saynext-feedback-target \*\/ [^\n]+? \/\* end-saynext-feedback-target \*\//u
-  if (source.split(marker).length!==2 || !source.includes("const feedbackVersion = '"+meta.version+"'")) throw Error('插件版本或接收配置不一致')
+  const versionLiteral = new RegExp("const feedbackVersion = [\'\"]" + meta.version.replaceAll('.', '\\.') + "[\'\"]")
+    if (source.split(marker).length!==2 || !versionLiteral.test(source)) throw Error('插件版本或接收配置不一致')
   await writeFile(client,source.replace(marker,()=>JSON.stringify(target)))
   const result=JSON.parse(execFileSync('npm',['pack','--ignore-scripts','--json','--pack-destination',path],{cwd:stage,encoding:'utf8'}))[0]
   const bytes=await readFile(join(path,result.filename))
