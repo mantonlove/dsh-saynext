@@ -576,5 +576,21 @@ for (const suffix of ['', partial]) {
   check('K50', Array.isArray(item.candidates) && item.candidates.length === 1, `candidates=${JSON.stringify(item.candidates)}`)
 }
 
+// K51–K54：建议不能写成助手自述（样本库里采纳率最低的一类）
+{
+  const judge = globalThis.__saynextTest?.judgeSuggestion
+  const session = {
+    deriveMessages: () => [
+      { role: 'user', content: '把重启验收跑完' },
+      { role: 'assistant', content: '我现在去彻底重启桌面 App，跑完把结果回你。' },
+    ],
+  }
+  const hit = (text) => typeof judge === 'function' ? judge(text, session, '', ['把重启验收跑完'], '') : null
+  check('K51', hit('我先彻底重启桌面 App 验收 trace，结果回你') === 'assistant-voice')
+  check('K52', hit('可以，先跑只读 CDP 连通性测试，我这边启动带 9222 的 Chrome') === 'assistant-voice')
+  check('K53', hit('我先去手写拍照，提交后告诉你') === null, '用户自己的动作不该被拦')
+  check('K54', hit('重启后再看一次 trace 里的 apply pid') === null)
+}
+
 console.log(`\n${bad === 0 ? 'ALL PASS' : 'FAILED'} pass=${ok} fail=${bad}`)
 process.exit(bad === 0 ? 0 : 1)
