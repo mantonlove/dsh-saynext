@@ -4,6 +4,9 @@
 
 ## 0.2.1
 
+- 统计面板重做版式：四个读数收进一张实体卡片（内线分区、上亮边、双层投影）并居中呈现，字号整体上调一档（读数 66px、正文 17px、标签 15px），详情改成「完全命中 8/44」的紧凑记法；建议对照同样收进卡片，筛选作为卡片顶部的下划线标签页，标题说明改为堆叠、正文左起统一内缩，复盘条目按行分隔。
+- 分享状态不再独占一张整宽卡片：收进页脚一行「● 分享中 · 停止 · 详情」，设置页的完整卡片保持不变。
+- 窄容器下指标自动两列、建议与实际发送改为上下排列；深浅两种主题都用同一套细线层级。
 - 分享：首启引导卡改成两个按钮「开始使用」「不同意」。点「不同意」什么都不传，也不再有「只传统计」的中间档——按钮名和实际行为必须一致。
 - 分享：设置页不再显示「本月已上传 N 条 / 查看清单」，只有一个开关；关掉即清空本地队列并按 epoch 在服务端删除。
 - 分享：命中密钥样式（私钥、JWT、Bearer、`sk-`/`ghp_`/`AKIA`/`xox`、`password:` 赋值、身份证号）的样本整条丢弃，不打码照传。
@@ -13,7 +16,7 @@
 - 生成侧：提示词版本号 `p5`，随载荷下发 `model` / `promptVersion` / `nCandidates`，便于按提示词版本分组比较。
 - 上报协议升到 `paired-text-v2`（20 字段，新增 `promptVersion` / `model` / `nCandidates` / `chosenRank` / `genLatencyMs`）；接收端同时接受 v1 与 v2，老客户端不受影响。
 - 服务端已用 `supabase functions deploy --use-api` 部署 v2 接收端，库表通过 Management API 执行迁移；无 Docker 也能发布，步骤见 `supabase/README.md`。
-- 测试：282 条（ghost 91 / dom 32 / dom-multi 14 / quality 116 / `node --test` 29），新增 `tests/sensitive.test.mjs` 覆盖脱敏闸门。
+- 测试：283 条（ghost 91 / dom 32 / dom-multi 14 / quality 116 / `node --test` 30），新增 `tests/sensitive.test.mjs` 覆盖脱敏闸门。
 
 ## 0.2.0
 

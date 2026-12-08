@@ -319,6 +319,15 @@
         .sn-share-bar { grid-template-columns: minmax(0, 1fr) }
       }
       @media (forced-colors: active) { .sn-sharing .sn-share-action { border-color: ButtonText } }
+      .sn-sharing.sn-share-compact { display: flex; flex: 0 1 auto; flex-direction: column; align-items: flex-end; gap: 4px; max-width: 100%; container-type: normal; container-name: none; margin-left: auto; background: none; border: 0; border-radius: 0; container: none; container-type: normal }
+      .sn-share-inline { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 3px 7px; font-size: 11.5px; line-height: 1.6; color: var(--share-muted); justify-content: flex-end; white-space: nowrap }
+      .sn-share-inline-dot { width: 5px; height: 5px; border-radius: 50%; background: color-mix(in srgb, var(--share-ink) 26%, transparent) }
+      .sn-share-inline-dot[data-on=true] { background: var(--share-accent) }
+      .sn-share-inline-sep { color: color-mix(in srgb, var(--share-ink) 20%, transparent) }
+      .sn-share-compact .sn-share-inline-btn { padding: 1px; border: 0; border-radius: 2px; background: none; font: inherit; font-size: 11.5px; line-height: 1.6; color: var(--share-muted); cursor: pointer; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; transition: color .16s ease, text-decoration-color .16s ease }
+      .sn-share-compact .sn-share-inline-btn:hover { color: var(--share-ink); text-decoration-color: currentColor }
+      .sn-share-compact .sn-share-details { width: 100%; max-width: min(540px, 100%); margin-top: 2px; padding: 12px 0 0; border-top: 1px solid var(--share-edge); font-size: 11.5px; text-align: start }
+      .sn-share-compact .sn-share-status { padding: 0; margin: 2px 0 0; font-size: 11.5px }
     `
 
     function sharingRecipient(owner) {
@@ -328,7 +337,7 @@
         h('a',{href:'https://'+contact[1],target:'_blank',rel:'noreferrer'},'联系作者'))
     }
 
-    function SharingControls() {
+    function SharingControls({compact} = {}) {
       const [expanded, setExpanded] = React.useState(false)
       const detailsId = React.useId()
       const [choice, setChoice] = React.useState(undefined)
@@ -348,7 +357,7 @@
         return () => { alive = false; window.removeEventListener(sharingChanged,refresh) }
       }, [])
       if (!feedbackTarget) return h('p',null,'此安装包仅在本机统计，尚未连接作者的反馈服务。')
-      if (choice === undefined) return h('p',{role:'status'},error || '正在读取分享设置…')
+      if (choice === undefined) return h('p',{role:'status',className:compact ? 'sn-share-status' : undefined,style:compact ? {margin:0,fontSize:'11.5px'} : undefined},error || '正在读取分享设置…')
       const select = async enabled => {
         try {await setSharing(enabled);setError('')}
         catch {setError('选择保存失败，请重试。')}
@@ -366,8 +375,31 @@
         event.target.value = ''
       }
       const enabled = choice?.enabled
+      const asked = choice !== null
       const title = enabled ? '已开启对话片段分享' : '当前仅本机使用'
       const summary = '开启后会自动分享建议原文、你实际发送的下一句话，以及本轮问答节选。'
+      const details = h('div',{id:detailsId,hidden:!expanded,className:'sn-share-details'},
+        h('dl',null,
+          h('dt',null,'文字范围'),h('dd',null,'建议原文和下一条实际发送的文字。本轮提问和助手答复各取前 1200 字，附件只记录有无。'),
+          h('dt',null,'使用记录'),h('dd',null,'建议展示机会、是否填入或原样发送，以及自动判定和你的纠正。'),
+            h('dt',null,'上传前处理'),h('dd',null,'写入本机待传队列前就地脱敏：身份证号、手机号、邮箱、银行卡号，以及 sk-/ghp_/AKIA/Bearer/JWT 等密钥样式，分别替换为 <id>/<phone>/<email>/<number>/<key>/<token>；原文不出本机。'),
+          h('dt',null,'接收方'),h('dd',null,sharingRecipient(feedbackTarget.owner)),
+          h('dt',null,'关闭分享'),h('dd',null,'可随时到「建议统计」关闭。关闭后清除本机待传样本，作者会保留已收到的记录。')),
+        !enabled && !window.__saynextDesktopChoice && h('label',{className:'sn-share-import'},'导入旧版下载选择',h('input',{type:'file',accept:'.json',onChange:importChoice})))
+      if (compact) return h('div',{className:'sn-sharing sn-share-compact',role:'group','aria-label':'对话片段分享'},
+        h('style',null,sharingStyle),
+        h('div',{className:'sn-share-inline'},
+          h('span',{className:'sn-share-inline-dot','data-on':enabled ? 'true' : 'false','aria-hidden':true}),
+          h('span',null,enabled ? '分享中' : asked ? '仅本机统计' : '分享片段帮助改进'),
+          h('span',{className:'sn-share-inline-sep','aria-hidden':true},'·'),
+          enabled
+            ? h('button',{type:'button',className:'sn-share-inline-btn',onClick:()=>select(false)},'停止')
+            : h('button',{type:'button',className:'sn-share-inline-btn',onClick:()=>select(true)},'开启'),
+          !enabled && !asked ? h('button',{type:'button',className:'sn-share-inline-btn',onClick:()=>select(false)},'不用') : null,
+          h('button',{type:'button',className:'sn-share-inline-btn','aria-expanded':expanded,'aria-controls':detailsId,
+            onClick:()=>setExpanded(!expanded)},expanded ? '收起' : '详情')),
+        details,
+        error ? h('p',{role:'status',className:'sn-share-status'},error) : null)
       return h('section',{className:'sn-sharing sn-share-settings','aria-label':'对话片段分享'},
         h('style',null,sharingStyle),
         h('div',{className:'sn-share-bar'},
@@ -384,14 +416,7 @@
           h('div',{className:'sn-share-actions'},
             enabled && h('button',{type:'button',className:'sn-share-action',onClick:()=>select(false)},'停止分享'),
             !enabled && h('button',{type:'button',className:'sn-share-action sn-share-yes',onClick:()=>select(true)},'同意并分享'))),
-        h('div',{id:detailsId,hidden:!expanded,className:'sn-share-details'},
-          h('dl',null,
-            h('dt',null,'文字范围'),h('dd',null,'建议原文和下一条实际发送的文字。本轮提问和助手答复各取前 1200 字，附件只记录有无。'),
-            h('dt',null,'使用记录'),h('dd',null,'建议展示机会、是否填入或原样发送，以及自动判定和你的纠正。'),
-              h('dt',null,'上传前处理'),h('dd',null,'写入本机待传队列前就地脱敏：身份证号、手机号、邮箱、银行卡号，以及 sk-/ghp_/AKIA/Bearer/JWT 等密钥样式，分别替换为 <id>/<phone>/<email>/<number>/<key>/<token>；原文不出本机。'),
-            h('dt',null,'接收方'),h('dd',null,sharingRecipient(feedbackTarget.owner)),
-            h('dt',null,'关闭分享'),h('dd',null,'可随时到「建议统计」关闭。关闭后清除本机待传样本，作者会保留已收到的记录。')),
-          !enabled && !window.__saynextDesktopChoice && h('label',{className:'sn-share-import'},'导入旧版下载选择',h('input',{type:'file',accept:'.json',onChange:importChoice}))),
+        details,
         error ? h('p',{role:'status',className:'sn-share-status'},error) : null)
     }
 
