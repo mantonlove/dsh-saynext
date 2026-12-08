@@ -124,6 +124,33 @@
     }
 
 
+    /**
+     * 取这一轮助手说了什么。
+     * `locations.getTurn(n)` 只索引用户/steering 节点，助手节点从来不在里面，
+     * 所以老写法恒为 null —— 样本库里 374 条 previous_assistant 全空就是这么来的。
+     * 这里改成遍历 nodes，优先按 turn 字段挑「本轮或之前最近的一条」，拿不到就放弃。
+     */
+    function assistantBefore(chat, turn) {
+      const text = node => node?.blocks?.filter(b => b.kind === 'text').map(b => b.text).join('') ?? ''
+      const all = []
+      try {
+        for (const node of chat?.nodes?.values?.() ?? []) {
+          if (node?.kind !== 'assistant' || text(node) === '') continue
+          all.push({ node, at: Number(node.turn ?? node.data?.turn ?? Number.NaN) })
+        }
+      } catch {
+        return null
+      }
+      const timed = all.filter(item => Number.isFinite(item.at) && item.at <= turn)
+      if (timed.length) {
+        timed.sort((a, b) => a.at - b.at)
+        return text(timed[timed.length - 1].node).slice(0, 1200) || null
+      }
+      // 没有 turn 信息时，只有恰好一条助手文本且还没进入下一轮，才敢当作本轮回答。
+      if (all.length === 1 && !chat?.timeline?.turns?.get(turn + 1)) return text(all[0].node).slice(0, 1200) || null
+      return null
+    }
+
     function followingMessage(chat, turn) {
       const next = chat?.timeline?.turns?.get(turn + 1)
       if (!next?.start || !chat.locations?.getTurn || !chat.nodes?.get) return undefined
@@ -155,9 +182,7 @@
         let previousUser = null, previousAssistant = null
         if (row.shareId && feedbackTarget) {
           previousUser = priorRequest(chat, row.turn).slice(0,1200)
-          const last = [...chat.locations.getTurn(row.turn)].reverse().map(k => chat.nodes.get(k))
-            .find(n => n?.kind === 'assistant' && n.blocks?.some(b => b.kind === 'text'))
-          previousAssistant = last?.blocks.filter(b=>b.kind === 'text').map(b=>b.text).join('').slice(0,1200) ?? null
+          previousAssistant = assistantBefore(chat, row.turn)
         }
         await updateRound(sessionId, row.turn, 'outcome', {outcome, auto, follow, previousUser, previousAssistant})
       }
