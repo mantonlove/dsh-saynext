@@ -8,8 +8,10 @@
     // 具体接收方在 feedback-target.json 里；build.mjs 会把它写成带标记的单行常量，
     // 打包脚本 scripts/package-feedback.mjs 依赖这对标记做替换。
     const feedbackTarget = null
-    const feedbackVersion = '0.2.0'
+    const feedbackVersion = '0.2.1'
     const policy = 'paired-text-v1'
+    // 「就发这一条」问询的时间戳；七天冷却，存在 localStorage。
+    const singleAskKey = 'saynext.single-ask.v1'
     const sharingChanged = 'saynext-sharing-changed'
     const targetKey = feedbackTarget && JSON.stringify([policy, feedbackTarget.url, feedbackTarget.owner])
     let sending = false
@@ -96,6 +98,14 @@
       pref.onsuccess = () => {
         const choice = pref.result
         if (!choice?.enabled || choice.target !== targetKey) return
+        // fail closed：出现密钥、私钥、带口令连接串就整条不传，不做「打码后照传」。
+        const raw = change === 'outcome'
+          ? [row.text, value?.follow?.text, value?.previousUser, value?.previousAssistant]
+          : [row.text]
+        if (raw.some(sensitive)) {
+          if (!row.shareBlocked) { row.shareBlocked = true; tx.objectStore('rounds').put(row) }
+          return
+        }
         if (!row.shareId) {
           if (!['opportunity','shown','filled'].includes(change) ||
               !Number.isFinite(eventTime) || eventTime < choice.since || row.at < choice.since) return
@@ -121,9 +131,50 @@
             sample.previousUser = redact(value.previousUser)
             sample.previousAssistant = redact(value.previousAssistant)
           }
-          samples.put({id:row.shareId, epoch:choice.epoch, pending:1, sample})
+          samples.put({id:row.shareId, epoch:choice.epoch, pending:1, single:false, sample})
         }
       }
+    }
+
+    /**
+     * 只发这一条：给「不同意上传」的人在他亲手改过建议时的一次性问询。
+     * 不改全局开关，不发队列里别的东西，成败都不留痕到下一次。
+     */
+    async function shareOne(parts) {
+      if (!feedbackTarget || sharingPaused) return false
+      const suggestion = typeof parts?.suggestion === 'string' ? parts.suggestion : ''
+      const actual = typeof parts?.actual === 'string' ? parts.actual : ''
+      if (suggestion === '' || actual.trim() === '') return false
+      const raw = [suggestion, actual, parts?.previousUser, parts?.previousAssistant]
+      if (raw.some(sensitive)) return false
+      const id = crypto.randomUUID()
+      const sample = {id, revision:1, policy, version:feedbackVersion,
+        day:new Date().toISOString().slice(0,10),
+        suggestion:redact(suggestion), actual:redact(actual),
+        previousUser:redact(parts?.previousUser), previousAssistant:redact(parts?.previousAssistant),
+        filled:false, outcome:suggestion.trim() === actual.trim() ? 'exact' : 'different',
+        autoIntent:null, autoSevere:null, manualIntent:null, manualSevere:null}
+      const db = await statsDb()
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction('samples','readwrite')
+        tx.objectStore('samples').put({id, epoch:'single', pending:1, single:true, sample})
+        tx.oncomplete = resolve
+        tx.onabort = () => reject(tx.error)
+      })
+      await flushSamples()
+      return true
+    }
+
+    /** 未同意上传的人：是否该问一次「就发这一条」。七天最多一次。 */
+    function singleAskDue() {
+      try {
+        const last = Number(window.localStorage.getItem(singleAskKey)) || 0
+        return Date.now() - last > 7 * 24 * 3600 * 1000
+      } catch { return false }
+    }
+
+    function markSingleAsked() {
+      try { window.localStorage.setItem(singleAskKey, String(Date.now())) } catch { /* 存不下就算了 */ }
     }
 
     async function nextSample() {
@@ -134,10 +185,11 @@
         let sample
         pref.onsuccess = () => {
           const choice = pref.result
-          if (!choice?.enabled || choice.target !== targetKey) return
           const req = tx.objectStore('samples').index('pending').openCursor(1)
           req.onsuccess = () => {
-            if (req.result?.value.epoch === choice.epoch) sample = req.result.value
+            const record = req.result?.value
+            if (!record) return
+            if (record.single === true || (choice?.enabled && record.epoch === choice.epoch)) sample = record
           }
         }
         tx.oncomplete = () => resolve(sample)
@@ -159,16 +211,6 @@
       })
     }
 
-    async function queueStatus() {
-      const db = await statsDb()
-      return new Promise((resolve,reject) => {
-        const tx = db.transaction('samples'), index = tx.objectStore('samples').index('pending')
-        const queued = index.count(1), rejected = index.count(2)
-        tx.oncomplete = () => resolve('待同步 '+queued.result+' 条 · 超限或格式不符 '+rejected.result+' 条')
-        tx.onabort = () => reject(tx.error)
-      })
-    }
-
     async function flushSamples() {
       await startupChoice
       if (sending || !feedbackTarget || sharingPaused) return
@@ -180,7 +222,9 @@
           const controller = new AbortController()
           activeUpload = controller
           const choice = await preference()
-          if (!choice?.enabled || choice.epoch !== record.epoch || controller.signal.aborted) break
+          // 全局同意看 epoch；「就发这一条」是用户当场点的，不受开关影响。
+          const allowed = record.single === true || (choice?.enabled && choice.epoch === record.epoch)
+          if (!allowed || controller.signal.aborted) break
           const timer = setTimeout(() => controller.abort(), 15000)
           try {
             const reply = await fetch(feedbackTarget.url, {method:'POST', mode:'cors', credentials:'omit',
@@ -263,7 +307,6 @@
       const detailsId = React.useId()
       const [choice, setChoice] = React.useState(undefined)
       const [error, setError] = React.useState('')
-      const [status, setStatus] = React.useState('')
       React.useEffect(() => {
         if (!feedbackTarget) return
         let alive = true, generation = 0
@@ -271,8 +314,7 @@
           const current = ++generation
           try {
             const selected = await preference()
-            const status = selected?.enabled ? [uploadMessage,await queueStatus()].filter(Boolean).join(' · ') : ''
-            if (alive && current === generation) {setChoice(selected);setStatus(status)}
+            if (alive && current === generation) setChoice(selected)
           } catch { if (alive) setError('无法读取本机分享选择') }
         }
         window.addEventListener(sharingChanged,refresh)
@@ -324,6 +366,6 @@
             h('dt',null,'接收方'),h('dd',null,sharingRecipient(feedbackTarget.owner)),
             h('dt',null,'关闭分享'),h('dd',null,'可随时到「建议统计」关闭。关闭后清除本机待传样本，作者会保留已收到的记录。')),
           !enabled && !window.__saynextDesktopChoice && h('label',{className:'sn-share-import'},'导入旧版下载选择',h('input',{type:'file',accept:'.json',onChange:importChoice}))),
-        (error || (enabled && status)) ? h('p',{role:'status',className:'sn-share-status'},error || status) : null)
+        error ? h('p',{role:'status',className:'sn-share-status'},error) : null)
     }
 

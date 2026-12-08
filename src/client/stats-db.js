@@ -63,7 +63,7 @@
     }
 
     // 同一设备的多个窗口在同一个读写事务内合并，视图重绘不会增加回合数。
-    async function updateRound(sessionId, turn, change, value, eventTime, detail, filledText) {
+    async function updateRound(sessionId, turn, change, value, eventTime, detail, filledText, meta) {
       await startupChoice
       const db = await statsDb()
       return new Promise((resolve, reject) => {
@@ -87,6 +87,12 @@
               if (row.filledText !== filled) { row.filledText = filled; changed = true }
             }
             if (!row.text) { row.text = value; row.pending = 1; changed = true }
+            // 本机复盘用的元数据：提示词版本、模型、候选数、生成耗时。老的调用方不传就留空。
+            if (meta && typeof meta === 'object') {
+              for (const key of ['promptVersion','model','nCandidates','latencyMs']) {
+                if (meta[key] !== undefined && row[key] !== meta[key]) { row[key] = meta[key]; changed = true }
+              }
+            }
             if (change === 'filled' && !row.filled) { row.filled = true; changed = true }
             if (change === 'filled' && Number.isSafeInteger(detail)) { row.candidateIndex = detail; changed = true }
           } else if (change === 'outcome' && row.pending === 1) {

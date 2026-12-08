@@ -199,6 +199,22 @@
       }
     }
 
+    // 问询条：压在输入框上方一行，只在空草稿（问是否开始分享）或改过建议时出现。
+    const BAR_STYLE = {
+      position: 'absolute', left: '12px', right: '8px', top: 'auto', bottom: 'auto',
+      display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap',
+      fontSize: '12px', lineHeight: 1.5, padding: '4px 8px', borderRadius: '6px',
+      background: 'var(--dsw-specific-input-major, Canvas)',
+      color: 'var(--dsw-alias-label-secondary, #6b7280)',
+      border: '1px solid var(--dsw-alias-border-secondary, #d0d5dd)',
+      pointerEvents: 'auto', zIndex: 3,
+    }
+    const BAR_BUTTON = {
+      flex: '0 0 auto', font: 'inherit', fontSize: '12px', padding: '2px 8px',
+      borderRadius: '4px', border: '1px solid currentColor', background: 'transparent',
+      color: 'inherit', cursor: 'pointer',
+    }
+
     const HINT_STYLE = {
       marginLeft: '8px',
       padding: '0 4px',
@@ -297,8 +313,27 @@
       // 拿不到会话时间线就宁可不显示（fail closed）：显示一条无法验证是否过期的建议，
       // 比什么都不显示更糟——它会被 Enter 原样填进输入框。
       const fresh = useConversation === undefined ? false : matchesLatest(mine, state)
+
+      // ── 分享选择：没决定过就先问一次；问过「不同意」的人不再问全局 ──
+      const [share, setShare] = React.useState(null)
+      React.useEffect(() => {
+        let alive = true
+        const load = () => {
+          Promise.resolve(preference()).then((record) => {
+            if (!alive) return
+            setShare({decided: record !== null && record !== undefined, enabled: record?.enabled === true})
+          }).catch(() => {})
+        }
+        load()
+        window.addEventListener(sharingChanged, load)
+        return () => { alive = false; window.removeEventListener(sharingChanged, load) }
+      }, [])
+      const emptyDraft = typeof draft !== 'string' || draft.trim() === ''
+      const needConsent = payload.enabled === true && share !== null && !share.decided &&
+        canFill && fresh && state?.turn !== undefined && emptyDraft
       // 前缀补全与候选灰字共用同一套闸门：插件关掉、生成中、或回合已过期都不能出字。
       const prefixActive = payload.enabled === true && canFill && fresh && !running && prefix !== null
+      // 引导条不抢灰字：两者同时出现，用户按 Tab 照样能补全。
       const show = payload.enabled === true && canFill && fresh && !prefixActive && ghostVisible(chosen, draft, running)
       const turn = state?.turn
       React.useEffect(() => {
@@ -316,6 +351,49 @@
         observed.current = {sessionId, turn, seen: new Set()}
       }
       const observation = observed.current
+
+      // 用户亲手改过这条建议，才有资格问「就发这一条」；七天最多一次。
+      const edited = typeof draft === 'string' && text !== '' && draft.trim().length >= 6 &&
+        !draft.trim().startsWith(chosen.trim().slice(0, Math.min(6, chosen.trim().length)))
+      const needSingle = payload.enabled === true && share?.decided === true && share.enabled === false &&
+        edited && observation.seen.has('shown') && singleAskDue()
+      const needBar = needConsent || needSingle
+      const [barTarget, setBarTarget] = React.useState(null)
+      React.useEffect(() => {
+        if (!needBar) return undefined
+        let alive = true
+        const look = () => {
+          if (!alive) return
+          const found = findGhostTarget(hostRef.current)
+          if (found !== null) setBarTarget((prev) => (prev === found ? prev : found))
+        }
+        look()
+        const timer = setInterval(look, POLL_MS)
+        return () => { alive = false; clearInterval(timer) }
+      }, [needBar])
+      const chooseShare = (value) => { Promise.resolve(setSharing(value)).catch(() => {}) }
+      const answerSingle = (send) => {
+        markSingleAsked()
+        if (send) shareOne({suggestion: text, actual: draft}).catch(() => {})
+      }
+      const bar = needBar && barTarget !== null && typeof ReactDOM?.createPortal === 'function'
+        ? ReactDOM.createPortal(React.createElement('div', {
+            // 引导条和灰字别抢同一行：空输入时灰字在上、引导在下；打字时灰字不显示，问询条回到上方。
+              style: { ...BAR_STYLE, top: needSingle ? '2px' : 'auto', bottom: needConsent ? '2px' : 'auto' },
+            'data-saynext': needConsent ? 'consent' : 'single',
+            role: 'group',
+            'aria-label': needConsent ? '分享选择' : '单条样本',
+          },
+            React.createElement('span', { style: { flex: '1 1 auto', minWidth: 0 } },
+              needConsent
+                ? '开始使用后，这条建议会连你实际发的话一起发给作者改进质量；不含路径与密钥。'
+                : '这条你改过了，愿意只发这一条给作者吗？'),
+            React.createElement('button', { type: 'button', style: BAR_BUTTON, 'data-saynext-action': 'yes',
+              onClick: () => (needConsent ? chooseShare(true) : answerSingle(true)) }, needConsent ? '开始使用' : '发送'),
+            React.createElement('button', { type: 'button', style: BAR_BUTTON, 'data-saynext-action': 'no',
+              onClick: () => (needConsent ? chooseShare(false) : answerSingle(false)) }, needConsent ? '不同意' : '不用'),
+          ), barTarget)
+        : null
       const late = lateArrival(payload.enabled, fresh, text, running, observation.seen.has('shown'), draft)
       React.useEffect(() => {
         if (!late || turn === undefined) return
@@ -324,11 +402,15 @@
         perfSeen.add(seen)
         notePerf({late: readPerf().late + 1})
       }, [late, turn, sessionId])
+      // 这些只留在本机：按提示词版本、模型、候选数复盘用；上传协议仍是 v1 的 15 个字段。
+      const meta = {model: typeof mine?.model === 'string' ? mine.model : null,
+        promptVersion: typeof mine?.promptVersion === 'string' ? mine.promptVersion : null,
+        nCandidates: candidates.length, latencyMs}
       function record(change, index, filledText) {
         const {seen} = observation
         if (!sessionId || !Number.isSafeInteger(turn) || seen.has(change)) return
         seen.add(change)
-        updateRound(sessionId, turn, change, text, timeline?.turns?.get(turn)?.start?.time, index, filledText).catch(() => {
+        updateRound(sessionId, turn, change, text, timeline?.turns?.get(turn)?.start?.time, index, filledText, meta).catch(() => {
           seen.delete(change)
           if (!captureError) { captureError = true; notifyStats() }
         })
@@ -466,13 +548,15 @@
       })
 
       const mode = show ? 'candidate' : prefixActive ? 'prefix' : null
-      if (mode === null || target === null || typeof ReactDOM?.createPortal !== 'function') return anchor
+      const extras = bar === null ? [] : [bar]
+      const withExtras = (fragment) => extras.length === 0 ? fragment : React.createElement(React.Fragment, null, fragment, ...extras)
+      if (mode === null || target === null || typeof ReactDOM?.createPortal !== 'function') return withExtras(anchor)
       const suffix = prefixActive && prefix !== null ? prefix.suffix : ''
       const label = hintLabel(candidates.length, pick, mode === 'prefix' ? 'prefix' : 'candidate')
       const offset = mode === 'prefix' && caretTick >= 0 ? caretOffset(target) : null
       // 草稿非空时后缀必须贴着光标；量不到光标就整条不画——
       // 退回占位符位置会正好压在已输入的草稿上，比不显示更糟。
-      if (mode === 'prefix' && offset === null) return anchor
+      if (mode === 'prefix' && offset === null) return withExtras(anchor)
       const style = mode === 'prefix'
         ? {...GHOST, inset: 'auto', left: `${offset.left}px`, top: `${offset.top}px`, right: 'auto', bottom: 'auto'}
         : GHOST
@@ -488,6 +572,6 @@
         role: 'status', 'aria-live': 'polite', 'data-saynext': 'live',
         style: {position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap'},
       }, mode === 'prefix' ? `补全提示：${suffix}` : `建议：${chosen}`)
-      return React.createElement(React.Fragment, null, anchor, ReactDOM.createPortal(ghost, target), ReactDOM.createPortal(live, target))
+      return React.createElement(React.Fragment, null, anchor, ReactDOM.createPortal(ghost, target), ReactDOM.createPortal(live, target), ...extras)
     }
 
