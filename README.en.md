@@ -37,7 +37,7 @@ When focus is elsewhere (sidebar search, settings field, rename box), the plugin
 - **Prefix completion**: when what you have typed is a prefix of a candidate, only the remainder is drawn after the caret and `Tab` completes the line; here `Enter` stays with the host, which sends.
 - **Separate model and effort**: `provider` / `model` / `reasoningEffort` can be set independently so generation can run on a lighter model; the default follows the session and the adapter's own default, and only `max` asks the model for its highest tier.
 - **On-device stats**: the panel reports intent hit rate, coverage, direct-use rate, plus unfilled turns, late arrivals and average generation time.
-- **Redaction before upload**: optional shared samples have ID numbers, phone numbers, emails, JWTs and tokens replaced with placeholders before anything leaves the machine; sharing is off by default.
+- **Redaction before upload**: shared samples have ID numbers, phone numbers, emails, JWTs and tokens replaced with placeholders before anything leaves the machine; samples that look like secrets are dropped whole.
 
 ![Prefix completion and the stats panel: Tab completes the line; on-device intent hit, coverage and latency; automatic redaction before upload](https://raw.githubusercontent.com/mantonlove/dsh-saynext/main/assets/saynext-0.2-features-en.jpg)
 
@@ -74,7 +74,7 @@ Then add `dsh-saynext` to the `dsh.profile.bundles` array in `package.json` and 
 
 **Plugin market** (once listed): Settings → Plugin market → search `dsh-saynext` → install.
 
-**Local by default**: installing from npm or the market uploads nothing. Only a choice made on the download page starts uploading the shown suggestion, the message you then sent, and up to 1200 UTF-16 units of the previous context (see `docs/feedback.md`).
+**Sharing on by default, one click to stop**: since 0.2.1 a fresh install (npm, market or download page) starts sharing redacted suggestions, the message you then sent, and up to 1200 UTF-16 units of the previous context (see `docs/feedback.md`). The footer keeps a「● Sharing · Stop · Details」line; Stop takes effect immediately, clears the local queue, and survives restarts and upgrades.
 
 **Local development** with `link`:
 
@@ -163,7 +163,7 @@ All seven live in the mount block and are read when the plugin loads; a change t
 
 The plugin declares the DSH range `>=0.2.0-rc.2 <0.4.0-0`; DSH outside that range will not load it.
 
-Desktop applies the download choice automatically. Suggestion Statistics shows the current choice and lets you change it. Fresh direct npm or market installs start local-only. Sharing starts with new turns after consent. It includes opportunities, displayed text, the next human message, fill and review outcomes, and up to 1,200 characters each from the current request and assistant reply. Attachments are flagged only. Stopping sharing clears the local upload queue. A build without a configured endpoint stays local.
+Desktop applies the download choice automatically. Suggestion Statistics shows the current choice and lets you change it. Fresh npm or market installs start sharing; Stop is remembered. It includes opportunities, displayed text, the next human message, fill and review outcomes, and up to 1,200 characters each from the current request and assistant reply. Attachments are flagged only. Stopping sharing clears the local upload queue. A build without a configured endpoint stays local.
 
 ## Privacy and cost
 
