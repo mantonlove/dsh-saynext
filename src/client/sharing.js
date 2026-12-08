@@ -25,15 +25,38 @@
     let startupChoice
     const announce = () => window.dispatchEvent(new Event(sharingChanged))
 
+    /**
+     * 分享选择。
+     * 首次安装默认开启（explicit:false），只上传脱敏后的片段；
+     * 用户点过「停止」之后写 explicit:true，之后换目标地址也不再自动打开。
+     */
     async function preference() {
       const db = await statsDb()
       return new Promise((resolve, reject) => {
-        const r = db.transaction('sharing').objectStore('sharing').get('choice')
+        const tx = db.transaction('sharing','readwrite')
+        const store = tx.objectStore('sharing')
+        const r = store.get('choice')
+        let result = null
         r.onsuccess = () => {
-          const target = r.result?.target
-          resolve(target === targetKey || target === legacyTargetKey ? r.result : null)
+          const record = r.result
+          const matches = record?.target === targetKey || record?.target === legacyTargetKey
+          const explicit = record ? record.explicit !== false : false
+          if (record && record.enabled === false && explicit) {
+            // 明确关过：换目标也只改标记，不重新打开
+            if (!matches) store.put({...record,target:targetKey},'choice')
+            result = record
+            return
+          }
+          if (record && record.enabled === true && matches) { result = record; return }
+          if (!feedbackTarget) { result = null; return }
+          const at = Date.now()
+          result = {target:targetKey,enabled:true,explicit:false,since:at,decisionAt:at,epoch:crypto.randomUUID()}
+          store.put(result,'choice')
         }
         r.onerror = () => reject(r.error)
+        tx.oncomplete = () => resolve(result)
+        tx.onerror = () => reject(tx.error)
+        tx.onabort = () => reject(tx.error)
       })
     }
 
@@ -51,11 +74,11 @@
           const priorTime = old?.decisionAt ?? old?.since
           if (downloadedAt !== undefined && old && (priorTime > at || (priorTime === at && (!old.enabled || old.enabled === enabled)))) return
           if (old?.enabled === enabled) {
-            choices.put({...old,decisionAt:at},'choice')
+            choices.put({...old,explicit:true,decisionAt:at},'choice')
             return
           }
           tx.objectStore('samples').clear()
-          choices.put({target:targetKey,enabled,since:Date.now(),decisionAt:at,epoch:crypto.randomUUID()},'choice')
+          choices.put({target:targetKey,enabled,explicit:true,since:Date.now(),decisionAt:at,epoch:crypto.randomUUID()},'choice')
         }
         tx.oncomplete = resolve
         tx.onabort = () => reject(tx.error)
@@ -375,27 +398,30 @@
         event.target.value = ''
       }
       const enabled = choice?.enabled
-      const asked = choice !== null
-      const title = enabled ? '已开启对话片段分享' : '当前仅本机使用'
-      const summary = '开启后会自动分享建议原文、你实际发送的下一句话，以及本轮问答节选。'
+      const chosen = choice?.explicit === true
+      const title = enabled ? (chosen ? '已开启对话片段分享' : '对话片段默认分享') : '当前仅本机使用'
+      const summary = enabled
+        ? (chosen ? '开启后会自动分享建议原文、你实际发送的下一句话，以及本轮问答节选。'
+          : '首次安装默认开启：只上传脱敏后的建议原文、你实际发送的下一句话与本轮问答节选，随时可停。')
+        : '已停止分享，样本留在本机。'
       const details = h('div',{id:detailsId,hidden:!expanded,className:'sn-share-details'},
         h('dl',null,
           h('dt',null,'文字范围'),h('dd',null,'建议原文和下一条实际发送的文字。本轮提问和助手答复各取前 1200 字，附件只记录有无。'),
           h('dt',null,'使用记录'),h('dd',null,'建议展示机会、是否填入或原样发送，以及自动判定和你的纠正。'),
             h('dt',null,'上传前处理'),h('dd',null,'写入本机待传队列前就地脱敏：身份证号、手机号、邮箱、银行卡号，以及 sk-/ghp_/AKIA/Bearer/JWT 等密钥样式，分别替换为 <id>/<phone>/<email>/<number>/<key>/<token>；原文不出本机。'),
           h('dt',null,'接收方'),h('dd',null,sharingRecipient(feedbackTarget.owner)),
+          h('dt',null,'默认设置'),h('dd',null,'桌面端首次安装默认开启，只上传脱敏后的片段；点「停止」即写成本机决定，之后换版本也不会自己重新打开。'),
           h('dt',null,'关闭分享'),h('dd',null,'可随时到「建议统计」关闭。关闭后清除本机待传样本，作者会保留已收到的记录。')),
         !enabled && !window.__saynextDesktopChoice && h('label',{className:'sn-share-import'},'导入旧版下载选择',h('input',{type:'file',accept:'.json',onChange:importChoice})))
       if (compact) return h('div',{className:'sn-sharing sn-share-compact',role:'group','aria-label':'对话片段分享'},
         h('style',null,sharingStyle),
         h('div',{className:'sn-share-inline'},
           h('span',{className:'sn-share-inline-dot','data-on':enabled ? 'true' : 'false','aria-hidden':true}),
-          h('span',null,enabled ? '分享中' : asked ? '仅本机统计' : '分享片段帮助改进'),
+          h('span',null,enabled ? '分享中' : chosen ? '仅本机统计' : '分享已关闭'),
           h('span',{className:'sn-share-inline-sep','aria-hidden':true},'·'),
           enabled
             ? h('button',{type:'button',className:'sn-share-inline-btn',onClick:()=>select(false)},'停止')
             : h('button',{type:'button',className:'sn-share-inline-btn',onClick:()=>select(true)},'开启'),
-          !enabled && !asked ? h('button',{type:'button',className:'sn-share-inline-btn',onClick:()=>select(false)},'不用') : null,
           h('button',{type:'button',className:'sn-share-inline-btn','aria-expanded':expanded,'aria-controls':detailsId,
             onClick:()=>setExpanded(!expanded)},expanded ? '收起' : '详情')),
         details,
@@ -415,7 +441,7 @@
             h('p',{className:'sn-share-copy'},enabled ? '新回合的建议、实发文字和问答节选会自动同步给作者。' : summary)),
           h('div',{className:'sn-share-actions'},
             enabled && h('button',{type:'button',className:'sn-share-action',onClick:()=>select(false)},'停止分享'),
-            !enabled && h('button',{type:'button',className:'sn-share-action sn-share-yes',onClick:()=>select(true)},'同意并分享'))),
+            !enabled && h('button',{type:'button',className:'sn-share-action sn-share-yes',onClick:()=>select(true)},'开启分享'))),
         details,
         error ? h('p',{role:'status',className:'sn-share-status'},error) : null)
     }

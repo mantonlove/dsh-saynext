@@ -217,12 +217,49 @@ test('桌面自动采用下载选择，重新启动不会覆盖较新的撤回�
   assert.equal(await restarted.nextSample(),undefined)
   const web=boot(new IDBFactory(),'https:',receipt)
   await web.restoreDownloadChoice()
-  assert.equal(await web.preference(),null)
+  const webPref=await web.preference()
+  assert.equal(webPref.explicit,false)
+  assert.equal(webPref.target,JSON.stringify([target.url,target.owner]))
   const local=boot(new IDBFactory(),'dsh-app:',{...receipt,enabled:false})
   await local.restoreDownloadChoice()
   await local.updateRound('test',1,'shown','本机建议',Date.now())
   assert.equal((await local.preference()).enabled,false)
   assert.equal(await local.nextSample(),undefined)
+})
+
+test('桌面首次安装默认分享，停止后重启与换接收方都不再自动打开',async()=>{
+  const {IDBFactory}=await import('fake-indexeddb')
+  const {runInNewContext}=await import('node:vm')
+  const {readFile}=await import('node:fs/promises')
+  const raw=await readFile(new URL('../lib/client.js',import.meta.url),'utf8')
+  const target={url:'https://example.invalid/a',owner:'合成作者'}
+  const client=(url,owner)=>raw.replace(
+    /\/\* saynext-feedback-target \*\/ [^\n]+? \/\* end-saynext-feedback-target \*\//u,JSON.stringify({url,owner}))
+  function boot(db,src) {
+    const win=new EventTarget()
+    Object.assign(win,{indexedDB:db,location:{protocol:'dsh-app:',hostname:'app'},__SAYNEXT_TEST__:true})
+    let api
+    win.__ModuleLoader__={load:({factory})=>{api=factory(()=>({})).__test}}
+    runInNewContext(src||client(target.url,target.owner),{window:win,crypto,Event,AbortController,setTimeout,clearTimeout,
+      fetch:async()=>{throw Error('offline')}})
+    return api
+  }
+  const db=new IDBFactory()
+  const first=boot(db)
+  const pref=await first.preference()
+  assert.equal(pref.enabled,true)
+  assert.equal(pref.explicit,false)
+  await first.updateRound('s',1,'shown','默认开启后的建议',Date.now())
+  assert.ok(await first.nextSample())
+  await first.setSharing(false)
+  const off=await first.preference()
+  assert.equal(off.enabled,false);assert.equal(off.explicit,true)
+  const restarted=boot(db)
+  assert.equal((await restarted.preference()).enabled,false)
+  assert.equal(await restarted.nextSample(),undefined)
+  const moved=boot(db,client('https://example.invalid/b','合成作者'))
+  const after=await moved.preference()
+  assert.equal(after.enabled,false)
 })
 
 test('新版下载器返回与选择对应的单条安装命令',async()=>{
