@@ -52,8 +52,8 @@
       <h2>帮 SayNext 猜准下一句</h2>
       <p>一句建议看起来很通顺，也可能猜错了你的意思。把它和你真正发出的下一句放在一起，作者就能看出哪里理解错了，改进后续版本的建议。</p>
       <div class="scope">
-        <strong>同意后会自动分享哪些文字？</strong>
-        <p>从开启后的新回合起，作者会收到建议原文、你实际发送的下一条消息，以及本轮提问和助手回复各前 1,200 字。</p>
+        <strong>开启后会自动分享哪些文字？</strong>
+        <p>从开启（或首次安装默认开启）后的新回合起，作者会收到建议原文、你实际发送的下一条消息，以及本轮提问和助手回复各前 1,200 字。</p>
       </div>
       <details>
         <summary>接收方、使用记录与关闭方式</summary>
@@ -69,7 +69,7 @@
       <button type="button" id="yes">同意分享并下载</button>
       <button type="button" id="no">仅下载</button>
     </div>
-    <p class="note" id="note" hidden>仅下载也能使用全部功能。分享可随时在「建议统计」关闭。</p>
+    <p class="note" id="note" hidden>从 0.2.1 起，安装后默认分享脱敏片段；页脚「● 分享中 · 停止」可一键停止并记住。选「仅下载」则写成本机停用。</p>
     <div id="next" hidden><p id="result" role="status"></p>
       <p class="note">退出 DSH，在下载目录运行这条安装命令（需要 Node.js 和 pnpm），然后重新打开 DSH。</p>
       <code id="command"></code><button type="button" id="copy">复制安装命令</button></div>
