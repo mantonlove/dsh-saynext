@@ -11,7 +11,8 @@
 - 统计：本机记录新增 `promptVersion` / `model` / `nCandidates` / `latencyMs`，判断「改提示词有没有用」不再只靠版本号猜。
 - 生成侧：`previousAssistant` 不再恒为空——索引回合时同时保留助手回复，样本能带上「上一轮助手说了什么」。
 - 生成侧：提示词版本号 `p5`，随载荷下发 `model` / `promptVersion` / `nCandidates`，便于按提示词版本分组比较。
-- 上报协议仍是 `paired-text-v1`（15 字段）；服务端 edge function 当前没有可用部署通道，扩字段会让上传 422，所以新元数据先只落本机。
+- 上报协议升到 `paired-text-v2`（20 字段，新增 `promptVersion` / `model` / `nCandidates` / `chosenRank` / `genLatencyMs`）；接收端同时接受 v1 与 v2，老客户端不受影响。
+- 服务端已用 `supabase functions deploy --use-api` 部署 v2 接收端，库表通过 Management API 执行迁移；无 Docker 也能发布，步骤见 `supabase/README.md`。
 - 测试：282 条（ghost 91 / dom 32 / dom-multi 14 / quality 116 / `node --test` 29），新增 `tests/sensitive.test.mjs` 覆盖脱敏闸门。
 
 ## 0.2.0

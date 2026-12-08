@@ -402,10 +402,12 @@
         perfSeen.add(seen)
         notePerf({late: readPerf().late + 1})
       }, [late, turn, sessionId])
-      // 这些只留在本机：按提示词版本、模型、候选数复盘用；上传协议仍是 v1 的 15 个字段。
+      // 按提示词版本、模型、候选数复盘用；v2 协议会把这五个值一并带上去。
       const meta = {model: typeof mine?.model === 'string' ? mine.model : null,
         promptVersion: typeof mine?.promptVersion === 'string' ? mine.promptVersion : null,
-        nCandidates: candidates.length, latencyMs}
+        nCandidates: candidates.length, latencyMs,
+        // 采纳的是第几条：只有真的收下建议（filled/outcome）时才有意义。
+        chosenRank: Number.isSafeInteger(pick) && pick >= 0 && pick < candidates.length ? pick : null}
       function record(change, index, filledText) {
         const {seen} = observation
         if (!sessionId || !Number.isSafeInteger(turn) || seen.has(change)) return

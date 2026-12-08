@@ -9,11 +9,14 @@
     // 打包脚本 scripts/package-feedback.mjs 依赖这对标记做替换。
     const feedbackTarget = null
     const feedbackVersion = '0.2.1'
-    const policy = 'paired-text-v1'
+    const policy = 'paired-text-v2'
     // 「就发这一条」问询的时间戳；七天冷却，存在 localStorage。
     const singleAskKey = 'saynext.single-ask.v1'
     const sharingChanged = 'saynext-sharing-changed'
-    const targetKey = feedbackTarget && JSON.stringify([policy, feedbackTarget.url, feedbackTarget.owner])
+    // 偏好里记的是「对谁同意过」。协议升级不该让用户重新同意一次，
+    // 所以 key 里不再带 policy；带 v1 policy 的旧记录仍然认。
+    const targetKey = feedbackTarget && JSON.stringify([feedbackTarget.url, feedbackTarget.owner])
+    const legacyTargetKey = feedbackTarget && JSON.stringify(['paired-text-v1', feedbackTarget.url, feedbackTarget.owner])
     let sending = false
     let activeUpload
     let feedbackChannel
@@ -26,7 +29,10 @@
       const db = await statsDb()
       return new Promise((resolve, reject) => {
         const r = db.transaction('sharing').objectStore('sharing').get('choice')
-        r.onsuccess = () => resolve(r.result?.target === targetKey ? r.result : null)
+        r.onsuccess = () => {
+          const target = r.result?.target
+          resolve(target === targetKey || target === legacyTargetKey ? r.result : null)
+        }
         r.onerror = () => reject(r.error)
       })
     }
@@ -62,7 +68,8 @@
 
     const downloadKey = 'saynext.download.choice.v1'
     function validReceipt(record) {
-      return record?.format === 'saynext-download-v1' && record.policy === policy &&
+      // 回执里的 policy 只是安装当时的协议版本；v1 回执在 v2 客户端上依然有效。
+      return record?.format === 'saynext-download-v1' && (record.policy === policy || record.policy === 'paired-text-v1') &&
         !!feedbackTarget && record.target?.url === feedbackTarget.url &&
         record.target?.owner === feedbackTarget.owner && typeof record.enabled === 'boolean'
     }
@@ -91,6 +98,23 @@
     }
 
     // 上传前脱敏：只替换成占位符，保留句子结构与长度感，不影响统计口径。
+
+    /**
+     * v2 新增的五个字段。取不到合规值就发 null——服务端照收，
+     * 也不能因为本机元数据缺失把整条样本废掉。
+     */
+    function sampleMeta(row) {
+      const meta = row?.meta ?? {}
+      const ranged = (value, low, high) => (Number.isInteger(value) && value >= low && value <= high ? value : null)
+      const bounded = (value, max) => (typeof value === 'string' && value !== '' ? value.slice(0, max) : null)
+      return {
+        promptVersion: bounded(meta.promptVersion, 24),
+        model: bounded(meta.model, 80),
+        nCandidates: ranged(meta.nCandidates, 1, 5),
+        chosenRank: ranged(meta.chosenRank, 0, 4),
+        genLatencyMs: ranged(meta.latencyMs, 0, 120000),
+      }
+    }
 
     function stageSample(tx, row, change, value, eventTime) {
       if (!feedbackTarget || sharingPaused) return
@@ -125,7 +149,8 @@
             previousUser:prev?.sample.previousUser ?? null, previousAssistant:prev?.sample.previousAssistant ?? null,
             filled:row.filled === true, outcome:row.outcome ?? null,
             autoIntent:row.auto?.intent ?? null, autoSevere:row.auto?.severe ?? null,
-            manualIntent:row.intent ?? null, manualSevere:row.severe ?? null}
+            manualIntent:row.intent ?? null, manualSevere:row.severe ?? null,
+            ...sampleMeta(row)}
           if (change === 'outcome') {
             sample.actual = redact(value.follow?.text)
             sample.previousUser = redact(value.previousUser)
@@ -153,7 +178,8 @@
         suggestion:redact(suggestion), actual:redact(actual),
         previousUser:redact(parts?.previousUser), previousAssistant:redact(parts?.previousAssistant),
         filled:false, outcome:suggestion.trim() === actual.trim() ? 'exact' : 'different',
-        autoIntent:null, autoSevere:null, manualIntent:null, manualSevere:null}
+        autoIntent:null, autoSevere:null, manualIntent:null, manualSevere:null,
+        ...sampleMeta(null)}
       const db = await statsDb()
       await new Promise((resolve, reject) => {
         const tx = db.transaction('samples','readwrite')

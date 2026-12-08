@@ -10,6 +10,7 @@ import {download} from '../scripts/download.mjs'
 const sample={id:randomUUID(),revision:1,policy:'paired-text-v1',version:'0.1.9',day:'2026-11-27',
   suggestion:'续费前再提醒我。',actual:'先看看费用。',previousUser:'查续费费用。',previousAssistant:'续费价格已列出。',
   filled:false,outcome:'different',autoIntent:'miss',autoSevere:null,manualIntent:null,manualSevere:null}
+const v2={...sample,policy:'paired-text-v2',promptVersion:'p5',model:'moark/DeepSeek-V4.1-Flash-1017',nCandidates:3,chosenRank:0,genLatencyMs:6120}
 const request = body=>new Request('https://example.invalid',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
 
 test('收件端只接收披露的字段；写入失败保留重试机会',async()=>{
@@ -23,6 +24,23 @@ test('收件端只接收披露的字段；写入失败保留重试机会',async(
   assert.equal((await receive(new Request('https://example.invalid'),assert.fail)).status,405)
   assert.equal((await receive(new Request('https://example.invalid',{method:'OPTIONS'}),assert.fail)).status,204)
 })
+test('v2 只加字段不改语义；v1 老客户端继续可用',async()=>{
+  let stored
+  assert.equal((await receive(request(v2),s=>{stored=s})).status,204)
+  assert.deepEqual(stored,v2)
+  let legacy
+  assert.equal((await receive(request(sample),s=>{legacy=s})).status,204)
+  assert.deepEqual(legacy,sample)
+  // 少一个 meta 字段、chosenRank 越过候选数、未知 policy 都必须拒
+  const {promptVersion,...missing}=v2
+  assert.equal((await receive(request(missing),assert.fail)).status,422)
+  assert.equal((await receive(request({...v2,chosenRank:3}),assert.fail)).status,422)
+  assert.equal((await receive(request({...v2,policy:'paired-text-v3'}),assert.fail)).status,422)
+  assert.equal((await receive(request({...v2,nCandidates:null,chosenRank:0}),assert.fail)).status,422)
+  // meta 可以为空，但那时 rank 也必须为空
+  assert.equal((await receive(request({...v2,nCandidates:null,chosenRank:null,genLatencyMs:null,promptVersion:null,model:null}),s=>{stored=s})).status,204)
+})
+
 test('可在下载前拒绝或同意；得到字节相同的安装包和各自选择',async()=>{
   const bytes=Buffer.from('synthetic archive')
   const manifest={version:'0.1.9',sha256:createHash('sha256').update(bytes).digest('hex'),
