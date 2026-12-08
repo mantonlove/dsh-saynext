@@ -8,7 +8,7 @@
     // 具体接收方在 feedback-target.json 里；build.mjs 会把它写成带标记的单行常量，
     // 打包脚本 scripts/package-feedback.mjs 依赖这对标记做替换。
     const feedbackTarget = null
-    const feedbackVersion = '0.2.1'
+    const feedbackVersion = '0.2.2'
     const policy = 'paired-text-v2'
     // 「就发这一条」问询的时间戳；七天冷却，存在 localStorage。
     const singleAskKey = 'saynext.single-ask.v1'
@@ -17,6 +17,14 @@
     // 所以 key 里不再带 policy；带 v1 policy 的旧记录仍然认。
     const targetKey = feedbackTarget && JSON.stringify([feedbackTarget.url, feedbackTarget.owner])
     const legacyTargetKey = feedbackTarget && JSON.stringify(['paired-text-v1', feedbackTarget.url, feedbackTarget.owner])
+    /**
+     * 0.2.0 及更早把策略名写进了接收方标识，0.2.1 去掉了。
+     * 任何「这个记录是不是发给当前接收方」的判断都必须两种格式都认，
+     * 否则旧记录在设置面板里显示已开启，样本却一条也进不了队列。
+     */
+    function sameTarget(target) {
+      return target === targetKey || target === legacyTargetKey
+    }
     let sending = false
     let activeUpload
     let feedbackChannel
@@ -39,7 +47,7 @@
         let result = null
         r.onsuccess = () => {
           const record = r.result
-          const matches = record?.target === targetKey || record?.target === legacyTargetKey
+          const matches = sameTarget(record?.target)
           const explicit = record ? record.explicit !== false : false
           if (record && record.enabled === false && explicit) {
             // 明确关过：换目标也只改标记，不重新打开
@@ -47,7 +55,11 @@
             result = record
             return
           }
-          if (record && record.enabled === true && matches) { result = record; return }
+          if (record && record.enabled === true && matches) {
+            if (record.target !== targetKey) store.put({...record,target:targetKey},'choice')
+            result = {...record,target:targetKey}
+            return
+          }
           if (!feedbackTarget) { result = null; return }
           const at = Date.now()
           result = {target:targetKey,enabled:true,explicit:false,since:at,decisionAt:at,epoch:crypto.randomUUID()}
@@ -69,7 +81,7 @@
         const choices = tx.objectStore('sharing')
         const r = choices.get('choice')
         r.onsuccess = () => {
-          const old = r.result?.target === targetKey ? r.result : null
+          const old = sameTarget(r.result?.target) ? r.result : null
           const at = downloadedAt ?? Date.now()
           const priorTime = old?.decisionAt ?? old?.since
           if (downloadedAt !== undefined && old && (priorTime > at || (priorTime === at && (!old.enabled || old.enabled === enabled)))) return
@@ -144,7 +156,7 @@
       const pref = tx.objectStore('sharing').get('choice')
       pref.onsuccess = () => {
         const choice = pref.result
-        if (!choice?.enabled || choice.target !== targetKey) return
+        if (!choice?.enabled || !sameTarget(choice.target)) return
         // fail closed：出现密钥、私钥、带口令连接串就整条不传，不做「打码后照传」。
         const raw = change === 'outcome'
           ? [row.text, value?.follow?.text, value?.previousUser, value?.previousAssistant]
@@ -238,7 +250,7 @@
           req.onsuccess = () => {
             const record = req.result?.value
             if (!record) return
-            if (record.single === true || (choice?.enabled && record.epoch === choice.epoch)) sample = record
+            if (record.single === true || (choice?.enabled && sameTarget(choice.target) && record.epoch === choice.epoch)) sample = record
           }
         }
         tx.oncomplete = () => resolve(sample)

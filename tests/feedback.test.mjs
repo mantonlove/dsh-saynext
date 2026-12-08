@@ -262,6 +262,46 @@ test('桌面首次安装默认分享，停止后重启与换接收方都不再�
   assert.equal(after.enabled,false)
 })
 
+test('0.2.0 时代带策略名的接收方标识，升级后仍能入队上传',async()=>{
+  const {IDBFactory}=await import('fake-indexeddb')
+  const {runInNewContext}=await import('node:vm')
+  const {readFile}=await import('node:fs/promises')
+  const raw=await readFile(new URL('../lib/client.js',import.meta.url),'utf8')
+  const target={url:'https://example.invalid/a',owner:'合成作者'}
+  const src=raw.replace(
+    /\/\* saynext-feedback-target \*\/ [^\n]+? \/\* end-saynext-feedback-target \*\//u,JSON.stringify(target))
+  function boot(db) {
+    const win=new EventTarget()
+    Object.assign(win,{indexedDB:db,location:{protocol:'dsh-app:',hostname:'app'},__SAYNEXT_TEST__:true})
+    let api
+    win.__ModuleLoader__={load:({factory})=>{api=factory(()=>({})).__test}}
+    runInNewContext(src,{window:win,crypto,Event,AbortController,setTimeout,clearTimeout,
+      fetch:async()=>{throw Error('offline')}})
+    return api
+  }
+  const db=new IDBFactory()
+  await boot(db).preference()          // 让客户端先按自己的 schema 建库
+  // 0.2.0 写下的记录：标识里带着策略名，enabled 为 true，epoch 是旧的。
+  const legacy=JSON.stringify(['paired-text-v1',target.url,target.owner])
+  await new Promise((resolve,reject)=>{
+    const req=db.open('dsh-saynext-local-stats')
+    req.onerror=()=>reject(req.error)
+    req.onsuccess=()=>{
+      const tx=req.result.transaction('sharing','readwrite')
+      tx.objectStore('sharing').put({target:legacy,enabled:true,explicit:true,
+        since:Date.now()-60000,decisionAt:Date.now()-60000,epoch:'epoch-old'},'choice')
+      tx.oncomplete=()=>{req.result.close();resolve()}
+      tx.onerror=()=>reject(tx.error)
+    }
+  })
+  const api=boot(db)
+  const pref=await api.preference()
+  assert.equal(pref.enabled,true)
+  await api.updateRound('s',1,'shown','旧版本的记录也要能进队列',Date.now())
+  const sample=await api.nextSample()
+  assert.ok(sample,'旧标识的记录不应被挡在入队之外')
+})
+
 test('新版下载器返回与选择对应的单条安装命令',async()=>{
   const bytes=Buffer.from('neutral installer')
   const sha256=createHash('sha256').update(bytes).digest('hex')
