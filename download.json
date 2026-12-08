@@ -4,9 +4,9 @@
     "url": "https://dlajjkozzyclcgypkxlf.supabase.co/functions/v1/saynext-feedback",
     "owner": "mantonlove · Supabase（日本东京） · github.com/mantonlove/dsh-saynext/issues"
   },
-  "sha256": "066bd3307204ec884549a992c779cfe7832ffb1a587e7c7a4e8c840a332aa72d",
+  "sha256": "a552bebd8c6609aa0b4045cd55c6a068329060daa506fbe66fae3d9d9602f5df",
   "desktop": {
     "name": "SayNext-0.2.1.mjs",
-    "sha256": "4d6351e19c5db25cf44dd018eb7b04e16d09a09150ea64cf0a0c055bc30a7e74"
+    "sha256": "8ff42526c2a14c895e8e3fac366b4aa9c826e66608724e8c7d2a65b27687c72e"
   }
 }
