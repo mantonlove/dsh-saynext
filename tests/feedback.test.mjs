@@ -333,6 +333,69 @@ test('提示词版本、模型、候选数随样本一起上传，不再丢成 n
   assert.equal(sample.chosenRank,1)
 })
 
+test('接收端 4xx 拒收就作废，不把队列堵死',async()=>{
+  const {IDBFactory}=await import('fake-indexeddb')
+  const {runInNewContext}=await import('node:vm')
+  const {readFile}=await import('node:fs/promises')
+  const raw=await readFile(new URL('../lib/client.js',import.meta.url),'utf8')
+  const target={url:'https://example.invalid/a',owner:'合成作者'}
+  const src=raw.replace(
+    /\/\* saynext-feedback-target \*\/ [^\n]+? \/\* end-saynext-feedback-target \*\//u,JSON.stringify(target))
+  let calls=0
+  const win=new EventTarget()
+  Object.assign(win,{indexedDB:new IDBFactory(),location:{protocol:'dsh-app:',hostname:'app'},__SAYNEXT_TEST__:true})
+  let api
+  win.__ModuleLoader__={load:({factory})=>{api=factory(()=>({})).__test}}
+  runInNewContext(src,{window:win,crypto,Event,AbortController,setTimeout,clearTimeout,
+    fetch:async()=>{calls+=1;return {status:400}}})
+  await api.preference()
+  await api.updateRound('s',3,'shown','服务器说不收这一条',Date.now())
+  assert.ok(await api.nextSample())
+  await api.flushSamples()
+  assert.equal(calls,1,'只该试一次')
+  assert.equal(await api.nextSample(),undefined,'作废后不该再被取出来')
+})
+
+test('换了接收方，旧队列作废而不是无限重试',async()=>{
+  const {IDBFactory}=await import('fake-indexeddb')
+  const {runInNewContext}=await import('node:vm')
+  const {readFile}=await import('node:fs/promises')
+  const raw=await readFile(new URL('../lib/client.js',import.meta.url),'utf8')
+  const target={url:'https://example.invalid/a',owner:'合成作者'}
+  const src=raw.replace(
+    /\/\* saynext-feedback-target \*\/ [^\n]+? \/\* end-saynext-feedback-target \*\//u,JSON.stringify(target))
+  const db=new IDBFactory()
+  let calls=0
+  function boot() {
+    const win=new EventTarget()
+    Object.assign(win,{indexedDB:db,location:{protocol:'dsh-app:',hostname:'app'},__SAYNEXT_TEST__:true})
+    let api
+    win.__ModuleLoader__={load:({factory})=>{api=factory(()=>({})).__test}}
+    runInNewContext(src,{window:win,crypto,Event,AbortController,setTimeout,clearTimeout,
+      fetch:async()=>{calls+=1;return {status:204}}})
+    return api
+  }
+  const api=boot()
+  await api.preference()
+  await api.updateRound('s',4,'shown','换收件端之后这条不该再发',Date.now())
+  const stale=await api.nextSample()
+  // 模拟面板记录被改成另一个接收方（epoch 仍是旧的）
+  await new Promise((resolve,reject)=>{
+    const req=db.open('dsh-saynext-local-stats')
+    req.onerror=()=>reject(req.error)
+    req.onsuccess=()=>{
+      const tx=req.result.transaction('sharing','readwrite')
+      tx.objectStore('sharing').put({target:'["https://example.invalid/b","合成作者"]',enabled:true,
+        explicit:true,since:Date.now()-60000,decisionAt:Date.now(),epoch:stale.epoch},'choice')
+      tx.oncomplete=()=>{req.result.close();resolve()}
+      tx.onerror=()=>reject(tx.error)
+    }
+  })
+  await api.flushSamples()
+  assert.equal(calls,0,'旧队列不该投给新接收方')
+  assert.equal(await api.nextSample(),undefined,'作废后不该再被取出来')
+})
+
 test('新版下载器返回与选择对应的单条安装命令',async()=>{
   const bytes=Buffer.from('neutral installer')
   const sha256=createHash('sha256').update(bytes).digest('hex')

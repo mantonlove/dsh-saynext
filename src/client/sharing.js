@@ -284,15 +284,21 @@
           const controller = new AbortController()
           activeUpload = controller
           const choice = await preference()
-          // 全局同意看 epoch；「就发这一条」是用户当场点的，不受开关影响。
-          const allowed = record.single === true || (choice?.enabled && choice.epoch === record.epoch)
-          if (!allowed || controller.signal.aborted) break
+          if (controller.signal.aborted) break
+          // 「就发这一条」是用户当场点的，不受开关影响。
+          if (record.single !== true) {
+            // 开关关着：样本留着，等用户再打开，不能当成废件扔掉。
+            if (!choice?.enabled) break
+            // 换了接收方或重新做过选择：这条队列属于旧 epoch，发出去只会被拒，就地作废。
+            if (!sameTarget(choice.target) || choice.epoch !== record.epoch) { await markUpload(record,2); continue }
+          }
           const timer = setTimeout(() => controller.abort(), 15000)
           try {
             const reply = await fetch(feedbackTarget.url, {method:'POST', mode:'cors', credentials:'omit',
               referrerPolicy:'no-referrer', redirect:'error', signal:controller.signal,
               headers:{'Content-Type':'application/json'},body:JSON.stringify(record.sample)})
-            if ([413,422].includes(reply.status)) {
+            // 4xx 是「这条不收」，重试一万次也不会变；只有 408/429 值得重来。
+            if (reply.status >= 400 && reply.status < 500 && ![408,429].includes(reply.status)) {
               await markUpload(record,2)
               continue
             }
