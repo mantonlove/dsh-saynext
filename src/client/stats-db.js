@@ -89,7 +89,7 @@
             if (!row.text) { row.text = value; row.pending = 1; changed = true }
             // 本机复盘用的元数据：提示词版本、模型、候选数、生成耗时。老的调用方不传就留空。
             if (meta && typeof meta === 'object') {
-              for (const key of ['promptVersion','model','nCandidates','latencyMs']) {
+              for (const key of ['promptVersion','model','nCandidates','latencyMs','chosenRank']) {
                 if (meta[key] !== undefined && row[key] !== meta[key]) { row[key] = meta[key]; changed = true }
               }
             }

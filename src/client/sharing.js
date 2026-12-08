@@ -139,7 +139,8 @@
      * 也不能因为本机元数据缺失把整条样本废掉。
      */
     function sampleMeta(row) {
-      const meta = row?.meta ?? {}
+      // updateRound 把元数据平铺写在回合记录上，不另建嵌套字段。
+      const meta = row ?? {}
       const ranged = (value, low, high) => (Number.isInteger(value) && value >= low && value <= high ? value : null)
       const bounded = (value, max) => (typeof value === 'string' && value !== '' ? value.slice(0, max) : null)
       return {

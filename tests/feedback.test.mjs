@@ -302,6 +302,37 @@ test('0.2.0 时代带策略名的接收方标识，升级后仍能入队上传',
   assert.ok(sample,'旧标识的记录不应被挡在入队之外')
 })
 
+test('提示词版本、模型、候选数随样本一起上传，不再丢成 null',async()=>{
+  const {IDBFactory}=await import('fake-indexeddb')
+  const {runInNewContext}=await import('node:vm')
+  const {readFile}=await import('node:fs/promises')
+  const raw=await readFile(new URL('../lib/client.js',import.meta.url),'utf8')
+  const target={url:'https://example.invalid/a',owner:'合成作者'}
+  const src=raw.replace(
+    /\/\* saynext-feedback-target \*\/ [^\n]+? \/\* end-saynext-feedback-target \*\//u,JSON.stringify(target))
+  function boot(db) {
+    const win=new EventTarget()
+    Object.assign(win,{indexedDB:db,location:{protocol:'dsh-app:',hostname:'app'},__SAYNEXT_TEST__:true})
+    let api
+    win.__ModuleLoader__={load:({factory})=>{api=factory(()=>({})).__test}}
+    runInNewContext(src,{window:win,crypto,Event,AbortController,setTimeout,clearTimeout,
+      fetch:async()=>{throw Error('offline')}})
+    return api
+  }
+  const db=new IDBFactory()
+  const api=boot(db)
+  await api.preference()
+  await api.updateRound('s',7,'shown','带元数据的建议',Date.now(),undefined,undefined,
+    {model:'aiping/DeepSeek-V4.1-Flash-1017',promptVersion:'p5',nCandidates:2,latencyMs:1234,chosenRank:1})
+  const record=await api.nextSample()
+  const sample=record.sample
+  assert.equal(sample.promptVersion,'p5')
+  assert.equal(sample.model,'aiping/DeepSeek-V4.1-Flash-1017')
+  assert.equal(sample.nCandidates,2)
+  assert.equal(sample.genLatencyMs,1234)
+  assert.equal(sample.chosenRank,1)
+})
+
 test('新版下载器返回与选择对应的单条安装命令',async()=>{
   const bytes=Buffer.from('neutral installer')
   const sha256=createHash('sha256').update(bytes).digest('hex')
