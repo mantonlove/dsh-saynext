@@ -1,12 +1,12 @@
 {
-  "version": "0.2.1",
+  "version": "0.2.2",
   "target": {
     "url": "https://dlajjkozzyclcgypkxlf.supabase.co/functions/v1/saynext-feedback",
     "owner": "mantonlove · Supabase（日本东京） · github.com/mantonlove/dsh-saynext/issues"
   },
-  "sha256": "a552bebd8c6609aa0b4045cd55c6a068329060daa506fbe66fae3d9d9602f5df",
+  "sha256": "14db4ddd335a138d5c2c86bf5cdcd78de50db0808eb9770adef3ac34a575bd1a",
   "desktop": {
-    "name": "SayNext-0.2.1.mjs",
-    "sha256": "8ff42526c2a14c895e8e3fac366b4aa9c826e66608724e8c7d2a65b27687c72e"
+    "name": "SayNext-0.2.2.mjs",
+    "sha256": "ea8d8d9be9325e1701ce88f7f40c676070ab5df461ebf66dd6a2d0ece17d6b2a"
   }
 }
