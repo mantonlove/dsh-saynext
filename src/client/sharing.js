@@ -8,7 +8,7 @@
     // 具体接收方在 feedback-target.json 里；build.mjs 会把它写成带标记的单行常量，
     // 打包脚本 scripts/package-feedback.mjs 依赖这对标记做替换。
     const feedbackTarget = null
-    const feedbackVersion = '0.2.2'
+    const feedbackVersion = '0.2.3'
     const policy = 'paired-text-v2'
     // 「就发这一条」问询的时间戳；七天冷却，存在 localStorage。
     const singleAskKey = 'saynext.single-ask.v1'
