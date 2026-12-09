@@ -38,4 +38,13 @@ node scripts/package-feedback.mjs ./dist-feedback https://你的接收地址/实
 
 输出包括下载页 index.html、桌面安装器 SayNext-版本.mjs、中性 npm 安装包、命令行下载器 download.mjs 和带 SHA-256 的 download.json。可以将这组文件放在自己的 HTTPS 下载站。命令行用户可用下载器和清单的本地路径或 HTTPS 地址，在取包前选择。未提供接收地址的构建仅保留本机统计。包里不含收件凭据。
 
-发布前用虚构对话跑过一次下载、同意、展示、发送、重试和撤回，并在自己的目标账号读回该条记录。分发时把下载入口指向托管目录中的 index.html。直接访问 npm、市场或安装包链接会绕过作者下载页；新安装保持本机统计，用户可以自行在「建议统计」中开启分享。
+发布前用虚构对话跑过一次下载、同意、展示、发送、重试和撤回，并在自己的目标账号读回该条记录。分发时把下载入口指向托管目录中的 index.html。直接访问 npm、市场或安装包链接会绕过作者下载页；这类安装自 0.2.1 起也默认开启分享（只上传脱敏样本），页脚「● 分享中 · 停止」一键停传并清空本机队列，下载页选「仅下载」则直接写成本机停用。
+
+## 发版同步清单
+
+版本号出现在四处，必须一起改，`npm test` 里的 `tests/versions.test.mjs` 会盯住前三处：
+
+1. `package.json` 的 `version`；
+2. `src/client/sharing.js` 的 `feedbackVersion`（构建后同步进 `lib/client.js`）；
+3. `CHANGELOG.md` 新增该版本段落；
+4. 本仓库之外：市场条目 `data/plugins/mantonlove__dsh-saynext.yml` 的行为描述、GitHub Release 与 gh-pages 上的 `download.json`。
