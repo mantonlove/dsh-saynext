@@ -171,6 +171,33 @@ test('同意不会补传旧回合；撤回后离线积压不再送出，纠正�
   assert.equal(events.length,2)
 })
 
+test('没有建议的空回合不入队，也不占样本配额',async()=>{
+  const {IDBFactory}=await import('fake-indexeddb')
+  const {readFile}=await import('node:fs/promises')
+  const {runInNewContext}=await import('node:vm')
+  const events=[], target={url:'https://example.invalid/receive',owner:'合成样本接收方'}
+  const source=(await readFile(new URL('../lib/client.js',import.meta.url),'utf8')).replace(
+    /\/\* saynext-feedback-target \*\/ [^\n]+? \/\* end-saynext-feedback-target \*\//u,JSON.stringify(target))
+  const win=new EventTarget()
+  win.indexedDB=new IDBFactory()
+  win.__SAYNEXT_TEST__=true
+  let api
+  win.__ModuleLoader__={load:({factory})=>{api=factory(()=>({})).__test}}
+  runInNewContext(source,{window:win,crypto,Event,AbortController,setTimeout,clearTimeout,
+    fetch:async(url,init)=>{events.push(JSON.parse(init.body));return new Response(null,{status:204})}})
+  await api.setSharing(true)
+  const at=Date.now()+1
+  // 模型没给出建议时，整轮不该入队；随后有建议的一轮照常送出。
+  await api.updateRound('e',1,'opportunity','',at)
+  await api.updateRound('e',1,'shown','',at)
+  await api.flushSamples()
+  assert.equal(events.length,0)
+  await api.updateRound('e',2,'shown','把测试跑一遍再发',at)
+  await api.flushSamples()
+  assert.equal(events.length,1)
+  assert.equal(events[0].suggestion,'把测试跑一遍再发')
+})
+
 test('分享由下载入口确认，聊天输入区始终只提供建议',async()=>{
   const {runInNewContext}=await import('node:vm')
   const source=await readFile(new URL('../lib/client.js',import.meta.url),'utf8')

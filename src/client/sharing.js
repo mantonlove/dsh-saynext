@@ -8,7 +8,7 @@
     // 具体接收方在 feedback-target.json 里；build.mjs 会把它写成带标记的单行常量，
     // 打包脚本 scripts/package-feedback.mjs 依赖这对标记做替换。
     const feedbackTarget = null
-    const feedbackVersion = '0.2.3'
+    const feedbackVersion = '0.2.4'
     const policy = 'paired-text-v2'
     // 「就发这一条」问询的时间戳；七天冷却，存在 localStorage。
     const singleAskKey = 'saynext.single-ask.v1'
@@ -154,6 +154,8 @@
 
     function stageSample(tx, row, change, value, eventTime) {
       if (!feedbackTarget || sharingPaused) return
+      // 空建议没有可对照的内容：线上 482 条里有 347 条是这种空壳，白占样本配额。
+      if (typeof row.text !== 'string' || row.text.trim() === '') return
       const pref = tx.objectStore('sharing').get('choice')
       pref.onsuccess = () => {
         const choice = pref.result
